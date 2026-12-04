@@ -1,93 +1,94 @@
-// audio.js — procedural WebAudio sting bank: thrust hum, scan chime, alarm,
-// flare roar, warp chord. No audio files, no network: every sound is
-// synthesised at runtime and mutable with M.
+// Procedural WebAudio: engine hum, scan chime, storm alarm, wreck boom.
+// Every call is guarded; the whole module is a no-op if audio is absent.
 
-import { AUDIO } from './config.js';
+export class Audio {
+  constructor() {
+    this.ctx = null;
+    this.muted = false;
+    this.engine = null;
+    this.engineGain = null;
+  }
 
-export function createAudio(muted) {
-  return { ctx: null, master: null, muted: Boolean(muted), hum: null };
-}
+  // Lazily creates the audio graph (first user gesture in a browser).
+  ensure() {
+    if (this.ctx || this.muted) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.engineGain = this.ctx.createGain();
+      this.engineGain.gain.value = 0;
+      this.engineGain.connect(this.ctx.destination);
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 52;
+      const sub = this.ctx.createOscillator();
+      sub.type = 'triangle';
+      sub.frequency.value = 26;
+      osc.connect(this.engineGain);
+      sub.connect(this.engineGain);
+      osc.start();
+      sub.start();
+      this.engine = { osc, sub };
+    } catch (err) {
+      this.ctx = null;
+    }
+  }
 
-function ensureCtx(audio) {
-  if (audio.ctx) return audio.ctx;
-  if (typeof AudioContext === 'undefined') return null;
-  audio.ctx = new AudioContext();
-  audio.master = audio.ctx.createGain();
-  audio.master.gain.value = audio.muted ? 0 : AUDIO.masterGain;
-  audio.master.connect(audio.ctx.destination);
-  return audio.ctx;
-}
+  toggleMute() {
+    this.muted = !this.muted;
+    if (this.muted && this.engineGain) {
+      try { this.engineGain.gain.value = 0; } catch (err) { /* ignore */ }
+    }
+    return this.muted;
+  }
 
-export function setMuted(audio, muted) {
-  audio.muted = muted;
-  if (audio.master) audio.master.gain.value = muted ? 0 : AUDIO.masterGain;
-}
+  // Engine hum follows throttle (0..1), brighter when boosting.
+  setEngine(level, boost) {
+    if (!this.ctx || this.muted) return;
+    try {
+      const target = level * (boost ? 0.05 : 0.028);
+      this.engineGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+      if (this.engine) {
+        this.engine.osc.frequency.setTargetAtTime(46 + level * 60 + (boost ? 30 : 0), this.ctx.currentTime, 0.1);
+      }
+    } catch (err) { /* ignore */ }
+  }
 
-function tone(audio, freq, dur, type, gain, slide) {
-  const ctx = ensureCtx(audio);
-  if (!ctx || audio.muted) return;
-  const osc = ctx.createOscillator();
-  const env = ctx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, ctx.currentTime);
-  if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), ctx.currentTime + dur);
-  env.gain.setValueAtTime(0.0001, ctx.currentTime);
-  env.gain.exponentialRampToValueAtTime(gain, ctx.currentTime + 0.015);
-  env.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
-  osc.connect(env).connect(audio.master);
-  osc.start();
-  osc.stop(ctx.currentTime + dur + 0.02);
-}
+  ping(freq, dur = 0.18, vol = 0.12, type = 'sine') {
+    if (!this.ctx || this.muted) return;
+    try {
+      const t = this.ctx.currentTime;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g);
+      g.connect(this.ctx.destination);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    } catch (err) { /* ignore */ }
+  }
 
-export function playScanTick(audio) {
-  tone(audio, 620, 0.08, 'sine', 0.12, 140);
-}
+  scanTick() { this.ping(880, 0.05, 0.03, 'square'); }
 
-export function playDiscovery(audio, rarity) {
-  const base = { common: 440, uncommon: 520, rare: 580, legendary: 660 }[rarity] ?? 440;
-  tone(audio, base, 0.5, 'triangle', 0.2, 210);
-  tone(audio, base * 1.5, 0.6, 'sine', 0.12, 320);
-}
+  scanDone() {
+    this.ping(660, 0.14, 0.1);
+    setTimeout(() => this.ping(990, 0.22, 0.1), 90);
+    setTimeout(() => this.ping(1320, 0.3, 0.08), 190);
+  }
 
-export function playRefuel(audio) {
-  tone(audio, 300, 0.35, 'square', 0.08, 260);
-}
+  stormWarn() {
+    this.ping(320, 0.3, 0.09, 'sawtooth');
+    setTimeout(() => this.ping(260, 0.35, 0.09, 'sawtooth'), 220);
+  }
 
-export function playHit(audio) {
-  tone(audio, 140, 0.3, 'sawtooth', 0.25, -60);
-}
+  boom() { this.ping(70, 0.4, 0.16, 'triangle'); }
 
-export function playAlarm(audio) {
-  tone(audio, 880, 0.16, 'square', 0.1, -220);
-  setTimeout(() => tone(audio, 820, 0.16, 'square', 0.1, -220), 190);
-}
-
-export function playWarp(audio) {
-  tone(audio, 180, 1.4, 'sine', 0.22, 640);
-  tone(audio, 270, 1.6, 'triangle', 0.16, 900);
-}
-
-export function playGameOver(audio) {
-  tone(audio, 320, 1.1, 'triangle', 0.2, -180);
-  setTimeout(() => tone(audio, 220, 1.4, 'sine', 0.18, -120), 240);
-}
-
-export function startThrustHum(audio) {
-  const ctx = ensureCtx(audio);
-  if (!ctx || audio.hum) return;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = 'sawtooth';
-  osc.frequency.value = 52;
-  gain.gain.value = 0;
-  osc.connect(gain).connect(audio.master);
-  osc.start();
-  audio.hum = { osc, gain };
-}
-
-export function setThrustLevel(audio, level) {
-  if (!audio.hum) return;
-  const target = audio.muted ? 0 : 0.03 + level * 0.05;
-  audio.hum.gain.gain.value += (target - audio.hum.gain.gain.value) * 0.2;
-  audio.hum.osc.frequency.value = 46 + level * 34;
+  jump() {
+    this.ping(240, 0.5, 0.1, 'sawtooth');
+    setTimeout(() => this.ping(1200, 0.4, 0.07), 160);
+  }
 }

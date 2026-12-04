@@ -1,82 +1,50 @@
-// scanner.js — long-range survey scanning. Hold SPACE near a site; a ring
-// fills, the site resolves into the discovery log, and the score pays out.
+// Hold-to-scan survey instrument.
 
-import { SHIP, SCORING, DERELICT_LOGS } from './config.js';
+import { SHIP, SCAN } from './config.js';
 
-export function createScanner() {
-  return { target: null, progress: 0, flash: 0, lastResult: null };
-}
-
-export function nearestScannable(ship, sector) {
-  let best = null;
-  let bestDist = Infinity;
-  for (const site of sector.sites) {
-    if (site.scanned && site.type !== 'buoy') continue;
-    if (site.type === 'buoy' && site.used) continue;
-    const d = Math.hypot(site.x - ship.x, site.y - ship.y);
-    const reach = SHIP.scanRadius + site.radius;
-    if (d < reach && d < bestDist) {
-      bestDist = d;
-      best = site;
-    }
+export class Scanner {
+  constructor() {
+    this.targetId = null;
+    this.progress = 0;
   }
-  return best;
-}
 
-// stepScan advances the active scan. Returns an event object when a survey
-// completes so main.js can score it, log it and play its sting.
-export function stepScan(scanner, ship, sector, dt, holding, rng) {
-  scanner.flash = Math.max(0, scanner.flash - dt * 2);
-  const target = holding ? nearestScannable(ship, sector) : null;
+  // Nearest unsurveyed site within scanRadius + its own radius becomes the
+  // target. Switching targets resets progress; releasing the key bleeds
+  // progress off gradually instead of snapping to zero.
+  // Returns the completed site when a scan finishes this step, else null.
+  step(dt, ship, sites, holding) {
+    let best = null;
+    let bestD = Infinity;
+    for (const s of sites) {
+      if (s.surveyed || s.kind === 'beacon') continue;
+      const d = Math.hypot(s.x - ship.x, s.y - ship.y) - s.radius;
+      if (d <= SHIP.scanRadius && d < bestD) { bestD = d; best = s; }
+    }
 
-  if (!target) {
-    // Keep the last visual target so the ring visibly bleeds off instead of vanishing.
-    scanner.progress = Math.max(0, scanner.progress - dt * 1.6);
+    if ((best && best.id !== this.targetId) || (!best && this.targetId !== null)) {
+      this.targetId = best ? best.id : null;
+      this.progress = 0;
+    }
+
+    const active = holding && best && this.targetId === best.id;
+    if (active) {
+      this.progress = Math.min(1, this.progress + dt / SHIP.scanTimeSec);
+    } else if (this.progress > 0) {
+      this.progress = Math.max(0, this.progress - SCAN.bleedRate * dt);
+      if (this.progress === 0) this.targetId = null;
+    }
+
+    if (active && this.progress >= 1) {
+      const done = best;
+      this.targetId = null;
+      this.progress = 0;
+      return done;
+    }
     return null;
   }
-  scanner.lastTarget = target;
-  if (scanner.target && scanner.target !== target) {
-    scanner.progress = 0;
+
+  target(sites) {
+    if (this.targetId === null) return null;
+    return sites.find((s) => s.id === this.targetId) || null;
   }
-
-  scanner.target = target;
-  scanner.progress += dt / SHIP.scanTimeSec;
-
-  if (scanner.progress < 1) return null;
-
-  scanner.progress = 0;
-  scanner.flash = 1;
-  scanner.lastResult = target.name;
-  const event = { kind: 'scan', site: target };
-  if (target.type === 'buoy') {
-    event.kind = 'refuel';
-    target.used = true;
-    target.scanned = true;
-  } else {
-    target.scanned = true;
-    if (target.type === 'derelict') {
-      event.tag = rng.pick(DERELICT_LOGS);
-    }
-  }
-  return event;
-}
-
-export function scoreForScan(site, sector) {
-  const rarity = SCORING.rarityBonus[site.rarity] ?? 0;
-  return SCORING.perDiscovery + rarity;
-}
-
-export function sectorCleared(sector) {
-  return sector.sites.every((s) => s.scanned || s.type === 'buoy');
-}
-
-export function progressCounts(sector) {
-  let done = 0;
-  let total = 0;
-  for (const site of sector.sites) {
-    if (site.type === 'buoy') continue;
-    total += 1;
-    if (site.scanned) done += 1;
-  }
-  return { done, total };
 }

@@ -1,233 +1,161 @@
-// worldgen.js — builds one fully charted sector: starfield, nebulae, planets,
-// asteroid clusters, derelicts, fuel buoys and the warp beacon. Pure data; the
-// renderer never invents layout and the generator never draws.
+// Deterministic sector generation: sites, nebulae, names, and tag bags.
 
-import { Rng, seedFromString } from './rng.js';
-import { WORLD, SITES, SECTOR_NAMES, WORLD_NAMES, WORLD_SUFFIXES, DISCOVERY_TAGS } from './config.js';
+import { WORLD, NAMES, HAZARDS } from './config.js';
+import { Rng } from './rng.js';
 
-const RARITIES = [
-  { key: 'common', weight: 52 },
-  { key: 'uncommon', weight: 30 },
-  { key: 'rare', weight: 14 },
-  { key: 'legendary', weight: 4 },
-];
+const MARGIN = 260;
+const MIN_SITE_DIST = 380;
 
-const CLUSTER_TAGS = [
-  'nickelled rubble, magnetised in drift',
-  'shoal dust rich in ice and iron',
-  'a graveyard of shattered moonlets',
-  'spin-sorted grains humming in the dark',
-];
-
-const PLANET_KINDS = ['rocky', 'gas', 'ice', 'volcanic', 'oceanic'];
-
-// Tag draw without visible repeats within a sector: each pool is shuffled into
-// a bag and emptied before recycling, so the discovery log never reads twice.
-const tagBags = new WeakMap();
-function drawTag(rng, pool, key) {
-  let bags = tagBags.get(rng);
-  if (!bags) { bags = {}; tagBags.set(rng, bags); }
-  if (!bags[key]) bags[key] = rng.bagger(pool);
-  return bags[key]();
+function farEnough(sites, x, y) {
+  const clearOfSpawn = (x - WORLD.w / 2) ** 2 + (y - WORLD.h / 2) ** 2 > 320 * 320;
+  return clearOfSpawn && sites.every((s) => (s.x - x) ** 2 + (s.y - y) ** 2 > MIN_SITE_DIST * MIN_SITE_DIST);
 }
-const planetTagBag = (rng) => drawTag(rng, DISCOVERY_TAGS, 'planet');
-const clusterTagBag = (rng) => drawTag(rng, CLUSTER_TAGS, 'cluster');
 
-function rollRarity(rng) {
-  const total = RARITIES.reduce((sum, r) => sum + r.weight, 0);
-  let roll = rng.next() * total;
-  for (const r of RARITIES) {
-    roll -= r.weight;
-    if (roll <= 0) return r.key;
+function place(rng, sites) {
+  for (let tries = 0; tries < 400; tries++) {
+    const x = rng.range(MARGIN, WORLD.w - MARGIN);
+    const y = rng.range(MARGIN, WORLD.h - MARGIN);
+    if (farEnough(sites, x, y)) return { x, y };
   }
-  return 'common';
+  return { x: rng.range(MARGIN, WORLD.w - MARGIN), y: rng.range(MARGIN, WORLD.h - MARGIN) };
 }
 
-function makeName(rng, used) {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const base = rng.pick(WORLD_NAMES);
-    const suffix = rng.chance(0.75) ? ' ' + rng.pick(WORLD_SUFFIXES) : '';
-    const name = base + suffix;
-    if (!used.has(name)) {
-      used.add(name);
-      return name;
-    }
+function makePlanet(rng, pos, nameBag) {
+  const hue = rng.range(0, 360);
+  const bands = rng.int(3, 6);
+  const bandColors = [];
+  for (let i = 0; i < bands; i++) {
+    bandColors.push(`hsl(${(hue + rng.range(-28, 28)) | 0} ${rng.int(30, 65)}% ${rng.int(22, 58)}%)`);
   }
-  const fallback = 'Unnamed ' + (used.size + 1);
-  used.add(fallback);
-  return fallback;
-}
-
-function farEnoughFromPlaced(x, y, placed, minSpacing) {
-  return placed.every((p) => Math.hypot(p.x - x, p.y - y) >= minSpacing);
-}
-
-function placePoint(rng, margin, placed) {
-  for (let attempt = 0; attempt < 220; attempt++) {
-    const x = rng.range(margin, WORLD.width - margin);
-    const y = rng.range(margin, WORLD.height - margin);
-    if (farEnoughFromPlaced(x, y, placed, SITES.minSpacing)) {
-      placed.push({ x, y });
-      return { x, y };
-    }
-  }
-  const x = rng.range(margin, WORLD.width - margin);
-  const y = rng.range(margin, WORLD.height - margin);
-  placed.push({ x, y });
-  return { x, y };
-}
-
-function makePlanet(rng, pos, usedNames) {
-  const kind = rng.pick(PLANET_KINDS);
-  const rarity = rollRarity(rng);
-  const radius = kind === 'gas' ? rng.range(64, 110) : rng.range(30, 66);
-  const hueBase = { rocky: 24, gas: 200, ice: 190, volcanic: 10, oceanic: 210 }[kind];
   return {
-    type: 'planet',
-    x: pos.x,
-    y: pos.y,
-    radius,
-    kind,
-    rarity,
-    name: makeName(rng, usedNames),
-    tag: planetTagBag(rng),
-    hue: hueBase + rng.range(-14, 14),
-    ringed: rng.chance(kind === 'gas' ? 0.55 : 0.12),
-    spin: rng.range(0.05, 0.3),
-    wobble: rng.range(0, Math.PI * 2),
-    scanned: false,
+    kind: 'planet', name: nameBag(), x: pos.x, y: pos.y,
+    radius: rng.range(46, 84),
+    hue, bandColors, bandCount: bands,
+    ringed: rng.chance(0.45),
+    ringHue: (hue + 40) % 360,
+    spin: rng.range(-0.25, 0.25),
+    surveyed: false,
   };
 }
 
-function makeAsteroidCluster(rng, pos) {
-  const count = rng.int(9, 18);
+function makeShoal(rng, pos, nameBag) {
+  const count = rng.int(9, 16);
   const rocks = [];
   for (let i = 0; i < count; i++) {
-    const angle = rng.range(0, Math.PI * 2);
-    const dist = rng.range(40, 150);
+    const orbit = rng.range(40, 110);
+    const speed = rng.range(...HAZARDS.shoalDriftSpeed);
     rocks.push({
-      ox: Math.cos(angle) * dist,
-      oy: Math.sin(angle) * dist,
-      size: rng.range(3, 11),
-      seed: rng.range(0, 1000),
-      drift: rng.range(-1, 1),
+      a: rng.range(0, Math.PI * 2),
+      orbit,
+      angular: (speed / orbit) * rng.sign(),
+      r: rng.range(5, 13),
+      x: pos.x, y: pos.y,
+      seed: rng.range(0, 100),
     });
   }
   return {
-    type: 'asteroids',
-    x: pos.x,
-    y: pos.y,
-    radius: 150,
-    name: 'Iron Shoal ' + rng.int(10, 99),
-    rocks,
-    tag: clusterTagBag(rng),
-    vx: rng.range(-1, 1) * 26,
-    vy: rng.range(-1, 1) * 26,
-    scanned: false,
-    rarity: 'common',
+    kind: 'shoal', name: nameBag(), x: pos.x, y: pos.y,
+    radius: rng.range(100, 140),
+    rocks, surveyed: false,
   };
 }
 
-function makeDerelict(rng, pos, usedNames) {
-  return {
-    type: 'derelict',
-    x: pos.x,
-    y: pos.y,
-    radius: 46,
-    name: makeName(rng, usedNames) + ' (derelict)',
-    tilt: rng.range(-0.6, 0.6),
-    scanned: false,
-    rarity: 'uncommon',
-  };
-}
-
-function makeBuoy(rng, pos) {
-  return {
-    type: 'buoy',
-    x: pos.x,
-    y: pos.y,
-    radius: 26,
-    name: 'Fuel Buoy',
-    fuel: rng.range(60, 95),
-    pulse: rng.range(0, Math.PI * 2),
-    scanned: false,
-    rarity: 'common',
-    used: false,
-  };
-}
-
-function makeStarfield(rng) {
-  const layers = [];
-  for (let depth = 0; depth < WORLD.starLayerCount; depth++) {
-    const count = depth === 0 ? 240 : depth === 1 ? 140 : 70;
-    const stars = [];
-    for (let i = 0; i < count; i++) {
-      stars.push({
-        x: rng.range(0, WORLD.width),
-        y: rng.range(0, WORLD.height),
-        size: depth === 2 ? rng.range(1.6, 3.1) : rng.range(0.5, 1.6),
-        twinkle: rng.range(0, Math.PI * 2),
-        warm: rng.chance(0.18),
-      });
-    }
-    layers.push({ depth, parallax: 0.25 + depth * 0.35, stars });
+function makeDerelict(rng, pos, nameBag) {
+  const verts = [];
+  const n = rng.int(6, 9);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rng.range(-0.2, 0.2);
+    const r = rng.range(20, 46);
+    verts.push({ a, r });
   }
-  return layers;
+  return {
+    kind: 'derelict', name: nameBag(), x: pos.x, y: pos.y,
+    radius: rng.range(40, 58), verts,
+    tilt: rng.range(0, Math.PI * 2),
+    blinkPeriod: rng.range(1.6, 4.2),
+    surveyed: false,
+  };
 }
 
-function makeNebulae(rng) {
-  const count = rng.int(WORLD.nebulaBlobMin, WORLD.nebulaBlobMax);
-  const blobs = [];
-  for (let i = 0; i < count; i++) {
-    blobs.push({
-      x: rng.range(0, WORLD.width),
-      y: rng.range(0, WORLD.height),
-      radius: rng.range(240, 640),
-      hue: rng.pick([185, 215, 262, 292, 30]),
-      alpha: rng.range(0.05, 0.12),
-    });
-  }
-  return blobs;
+function makeBuoy(rng, pos, nameBag) {
+  return {
+    kind: 'buoy', name: nameBag(), x: pos.x, y: pos.y,
+    radius: 16, fuelLeft: 1, pulse: rng.range(0, Math.PI * 2),
+    surveyed: false,
+  };
 }
 
-// generateSector builds one sector. index seeds name-derived variety so a
-// sector number always returns the same sector.
-export function generateSector(index) {
-  const label = SECTOR_NAMES[index % SECTOR_NAMES.length];
-  const rng = new Rng(seedFromString('driftfall-' + index + '-' + label));
-  const usedNames = new Set();
-  const placed = [];
-
+// Builds one sector: 12-17 sites of the four kinds plus a warp beacon,
+// nebula blobs, and starfields. All draws come from the Rng, so a seed
+// always produces the identical sector. The baggers backing site names
+// and discovery-log tags never emit the same string twice in a row.
+export function generateSector(rng, sectorIndex = 0) {
   const sites = [];
-  const planetCount = rng.int(SITES.planetMin, SITES.planetMax);
-  for (let i = 0; i < planetCount; i++) {
-    sites.push(makePlanet(rng, placePoint(rng, 260, placed), usedNames));
-  }
-  const clusterCount = rng.int(SITES.asteroidMin, SITES.asteroidMax);
-  for (let i = 0; i < clusterCount; i++) {
-    sites.push(makeAsteroidCluster(rng, placePoint(rng, 220, placed)));
-  }
-  const derelictCount = rng.int(SITES.derelictMin, SITES.derelictMax);
-  for (let i = 0; i < derelictCount; i++) {
-    sites.push(makeDerelict(rng, placePoint(rng, 220, placed), usedNames));
-  }
-  const buoyCount = rng.int(SITES.buoyMin, SITES.buoyMax);
-  for (let i = 0; i < buoyCount; i++) {
-    sites.push(makeBuoy(rng, placePoint(rng, 200, placed)));
+  const planetBag = rng.bagger(NAMES.planet);
+  const shoalBag = rng.bagger(NAMES.shoal);
+  const derelictBag = rng.bagger(NAMES.derelict);
+  const buoyBag = rng.bagger(NAMES.buoy);
+
+  const kinds = [];
+  const nPlanets = rng.int(3, 5);
+  const nShoals = rng.int(2, 4);
+  const nDerelicts = rng.int(2, 4);
+  const nBuoys = rng.int(3, 4);
+  for (let i = 0; i < nPlanets; i++) kinds.push('planet');
+  for (let i = 0; i < nShoals; i++) kinds.push('shoal');
+  for (let i = 0; i < nDerelicts; i++) kinds.push('derelict');
+  for (let i = 0; i < nBuoys; i++) kinds.push('buoy');
+  rng.shuffle(kinds);
+
+  for (const kind of kinds) {
+    const pos = place(rng, sites);
+    if (kind === 'planet') sites.push(makePlanet(rng, pos, planetBag));
+    else if (kind === 'shoal') sites.push(makeShoal(rng, pos, shoalBag));
+    else if (kind === 'derelict') sites.push(makeDerelict(rng, pos, derelictBag));
+    else sites.push(makeBuoy(rng, pos, buoyBag));
   }
 
-  const edge = { x: WORLD.width - 300, y: WORLD.height * 0.5 };
-  const beacon = { type: 'beacon', x: edge.x, y: edge.y, radius: 70, awake: false, spin: 0 };
-
-  return {
-    index,
-    label,
-    width: WORLD.width,
-    height: WORLD.height,
-    starfield: makeStarfield(rng),
-    nebulae: makeNebulae(rng),
-    sites,
-    beacon,
-    scannableCount: sites.filter((s) => s.type !== 'buoy').length,
+  const beaconPos = place(rng, sites);
+  const beacon = {
+    kind: 'beacon', name: rng.pick(NAMES.beacon),
+    x: beaconPos.x, y: beaconPos.y, radius: 46,
+    surveyed: false, active: false,
   };
+  sites.push(beacon);
+
+  const nebulae = [];
+  const nNeb = rng.int(4, 7);
+  for (let i = 0; i < nNeb; i++) {
+    nebulae.push({
+      x: rng.range(0, WORLD.w), y: rng.range(0, WORLD.h),
+      rx: rng.range(420, 980), ry: rng.range(300, 700),
+      hue: rng.pick([168, 190, 268, 320, 40]),
+      alpha: rng.range(0.05, 0.13),
+      rot: rng.range(0, Math.PI),
+    });
+  }
+
+  const starfield = [];
+  for (let i = 0; i < 260; i++) {
+    starfield.push({
+      x: rng.range(0, WORLD.w), y: rng.range(0, WORLD.h),
+      r: rng.range(0.4, 1.6), tw: rng.range(0, Math.PI * 2),
+    });
+  }
+
+  const tagBags = {
+    planet: rng.bagger(NAMES.logTags.planet),
+    shoal: rng.bagger(NAMES.logTags.shoal),
+    derelict: rng.bagger(NAMES.logTags.derelict),
+    buoy: rng.bagger(NAMES.logTags.buoy),
+    beacon: rng.bagger(NAMES.logTags.beacon),
+  };
+
+  const sectorPool = NAMES.sector.slice();
+  rng.shuffle(sectorPool);
+  const name = `${sectorPool[sectorIndex % sectorPool.length]} Sector ${sectorIndex + 1}`;
+
+  sites.forEach((s, i) => { s.id = `${sectorIndex}-${i}`; });
+
+  return { seed: rng.state, index: sectorIndex, name, sites, beacon, nebulae, starfield, tagBags };
 }

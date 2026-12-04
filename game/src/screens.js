@@ -1,128 +1,110 @@
-// screens.js — the title card and the mission report. Both draw over a live
-// frozen game frame so a screenshot of either still shows a real sector.
+// Title and game-over modal panels.
 
-import { VIEW, PALETTE, OBJECTIVE_TEXT } from './config.js';
+import { VIEW, PALETTE, FONT } from './config.js';
 
-const MONO = 'ui-monospace, Menlo, Consolas, monospace';
+function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 
-function panel(ctx, x, y, w, h) {
-  ctx.fillStyle = 'rgba(6, 10, 22, 0.975)';
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 18);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(85, 230, 193, 0.4)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 18);
-  ctx.stroke();
+function clock(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export function drawTitleScreen(ctx, time) {
-  ctx.fillStyle = 'rgba(3, 6, 14, 0.55)';
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-
-  panel(ctx, VIEW.width / 2 - 420, 120, 840, 540);
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.accent;
-  ctx.font = `500 15px ${MONO}`;
-  ctx.fillText('GUILD OF CARTOMANCERS — SURVEY LICENSE No. 7', VIEW.width / 2, 172);
-
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = `800 64px ${MONO}`;
-  ctx.fillText('CARTOGRAPH', VIEW.width / 2, 244);
-  ctx.fillStyle = PALETTE.warn;
-  ctx.font = `700 26px ${MONO}`;
-  ctx.fillText('D R I F T F A L L   S E C T O R', VIEW.width / 2, 286);
-
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = `500 14px ${MONO}`;
-  const blurb = [
-    'You fly the survey cutter Quill into the unlogged Verge.',
-    'Chart every world, salvage what hums, refuel at the old Guild buoys,',
-    'and wake the warp beacon before the flare season wakes you.',
-  ];
-  blurb.forEach((line, i) => ctx.fillText(line, VIEW.width / 2, 330 + i * 24));
-
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = `600 14px ${MONO}`;
-  const controls = [
-    'MOUSE aims the bow        W thrusts (drift is free, brake early)',
-    'A / D fine-turn           SHIFT burns hard for speed',
-    'SPACE holds a survey scan        R restarts the survey run',
-  ];
-  controls.forEach((line, i) => ctx.fillText(line, VIEW.width / 2, 430 + i * 24));
-
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = `500 12px ${MONO}`;
-  ctx.fillText(OBJECTIVE_TEXT, VIEW.width / 2, 520);
-
-  const pulse = 0.55 + 0.45 * Math.sin(time * 3.4);
-  ctx.fillStyle = `rgba(85, 230, 193, ${pulse})`;
-  ctx.font = `700 20px ${MONO}`;
-  ctx.fillText('PRESS ENTER OR CLICK TO LAUNCH THE SURVEY', VIEW.width / 2, 596);
+function panel(ctx, w, h) {
+  const x = (VIEW.w - w) / 2;
+  const y = (VIEW.h - h) / 2;
+  ctx.fillStyle = PALETTE.modal;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = PALETTE.teal;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.strokeStyle = 'rgba(85,230,193,0.25)';
+  ctx.strokeRect(x + 6.5, y + 6.5, w - 13, h - 13);
+  return { x, y };
 }
 
-export function drawGameOverScreen(ctx, game, reason, time) {
-  ctx.fillStyle = 'rgba(3, 6, 14, 0.68)';
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
-
-  panel(ctx, VIEW.width / 2 - 380, 140, 760, 500);
-
+export function drawTitle(ctx, time) {
+  const { x, y } = panel(ctx, 820, 500);
+  const cx = x + 410;
   ctx.textAlign = 'center';
-  const lost = reason === 'hull' || reason === 'fuel';
-  ctx.fillStyle = lost ? PALETTE.danger : PALETTE.accent;
-  ctx.font = `800 44px ${MONO}`;
-  ctx.fillText(lost ? 'SURVEY SIGNAL LOST' : 'WARP COMPLETE — SECTOR FILED', VIEW.width / 2, 216);
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = `500 13px ${MONO}`;
-  const why = {
-    hull: 'the hull gave out among the iron shoals',
-    fuel: 'the tanks ran dry mid-drift; the Quill rides the dark now',
-    warp: 'the beacon sang and the next sector opened like a ledger',
-  }[reason] ?? '';
-  ctx.fillText(why, VIEW.width / 2, 244);
 
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = `600 12px ${MONO}`;
-  ctx.fillText('FINAL CHART VALUE', VIEW.width / 2, 300);
+  ctx.font = `bold 58px ${FONT}`;
+  ctx.fillStyle = PALETTE.teal;
+  ctx.fillText('CARTOGRAPH', cx, y + 108);
+  ctx.font = `20px ${FONT}`;
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillText('— D R I F T F A L L   S E C T O R —', cx, y + 148);
+
+  ctx.font = `13px ${FONT}`;
   ctx.fillStyle = PALETTE.text;
-  ctx.font = `800 56px ${MONO}`;
-  ctx.fillText(Math.floor(game.score).toLocaleString('en-US'), VIEW.width / 2, 356);
+  ctx.fillText('You are the survey cutter MV QUILL, alone with a fuel gauge and a promise.', cx, y + 190);
 
-  const mins = Math.floor(game.missionTime / 60);
-  const secs = Math.floor(game.missionTime % 60);
-  const stats = [
-    `SECTORS CLEARED      ${game.sectorsCleared}`,
-    `SITES SURVEYED       ${game.scanLog.totalDone}/${game.scanLog.totalSites}`,
-    `WORLDS DISCOVERED    ${game.sector.sites.filter((s) => s.type === 'planet' && s.scanned).length}`,
-    `DRIFT CLOCK          ${mins}m ${String(secs).padStart(2, '0')}s`,
+  const rows = [
+    ['W', 'thrust (fuel burns while thrusting)'],
+    ['A / D', 'turn the cutter'],
+    ['SHIFT', 'boost — faster, thirstier'],
+    ['HOLD SPACE', 'scan the nearest site inside your survey ring'],
+    ['MOUSE', 'optional aim reference'],
+    ['M', 'mute / unmute'],
   ];
-  ctx.font = `600 15px ${MONO}`;
-  stats.forEach((line, i) => {
-    ctx.textAlign = 'center';
-    ctx.fillStyle = i === 1 ? PALETTE.accent : PALETTE.text;
-    ctx.fillText(line, VIEW.width / 2, 404 + i * 28);
+  ctx.textAlign = 'left';
+  ctx.font = `13px ${FONT}`;
+  rows.forEach(([key, desc], i) => {
+    const ry = y + 236 + i * 26;
+    ctx.fillStyle = PALETTE.teal;
+    ctx.fillText(key.padEnd(11, ' '), x + 110, ry);
+    ctx.fillStyle = PALETTE.dim;
+    ctx.fillText(desc, x + 280, ry);
   });
 
-  const pulse = 0.5 + 0.5 * Math.sin(time * 3);
-  ctx.fillStyle = `rgba(255, 180, 84, ${pulse})`;
-  ctx.font = `700 18px ${MONO}`;
-  ctx.fillText('PRESS R TO FLY THE SURVEY AGAIN', VIEW.width / 2, 590);
+  ctx.textAlign = 'center';
+  ctx.font = `12px ${FONT}`;
+  ctx.fillStyle = PALETTE.dim;
+  ctx.fillText('Chart every site, then ride the warp beacon deeper into the Verge.', cx, y + 414);
+  ctx.fillText('Flare storms do not wait for you. Neither does the dark.', cx, y + 434);
 
-  if (game.scanLog.entries.length > 0) {
-    ctx.fillStyle = PALETTE.dim;
-    ctx.font = `500 11px ${MONO}`;
-    const last = game.scanLog.entries[0];
-    ctx.fillText('last find: ' + last.name + ' — ' + last.tag, VIEW.width / 2, 618);
+  if (Math.sin(time * 4) > -0.3) {
+    ctx.font = `bold 18px ${FONT}`;
+    ctx.fillStyle = PALETTE.amber;
+    ctx.fillText('PRESS ENTER TO BEGIN THE SURVEY', cx, y + 474);
   }
 }
 
-export function drawWarpFlash(ctx, t) {
-  ctx.fillStyle = `rgba(210, 255, 240, ${Math.max(0, 0.9 - t)})`;
-  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+export function drawGameOver(ctx, game) {
+  const { x, y } = panel(ctx, 760, 460);
+  const cx = x + 380;
   ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.accent;
-  ctx.font = `800 34px ${MONO}`;
-  ctx.fillText('JUMPING TO NEXT CHARTED BELT…', VIEW.width / 2, VIEW.height / 2);
+
+  ctx.font = `bold 44px ${FONT}`;
+  ctx.fillStyle = PALETTE.red;
+  ctx.fillText('SURVEY SIGNAL LOST', cx, y + 92);
+
+  ctx.font = `14px ${FONT}`;
+  ctx.fillStyle = PALETTE.dim;
+  ctx.fillText('FINAL CHART VALUE', cx, y + 140);
+  ctx.font = `bold 52px ${FONT}`;
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillText(fmt(game.score), cx, y + 190);
+
+  const stats = [
+    ['SECTORS CLEARED', String(game.sectorsCleared)],
+    ['SITES SURVEYED', `${game.mappedCount()}/${game.sectorTotal}`],
+    ['WORLDS DISCOVERED', String(game.worldsDiscovered)],
+    ['DRIFT CLOCK', clock(game.overAt || game.time)],
+  ];
+  ctx.font = `15px ${FONT}`;
+  stats.forEach(([k, v], i) => {
+    const ry = y + 240 + i * 30;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = PALETTE.text;
+    ctx.fillText(k, x + 190, ry);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = PALETTE.teal;
+    ctx.fillText(v, x + 570, ry);
+  });
+
+  ctx.textAlign = 'center';
+  ctx.font = `bold 17px ${FONT}`;
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillText('PRESS R TO FLY THE SURVEY AGAIN', cx, y + 410);
 }

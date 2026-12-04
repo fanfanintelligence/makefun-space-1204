@@ -1,52 +1,49 @@
-// camera.js — a smoothed follow camera with screen shake, plus the
-// world<->screen transforms every renderer shares.
+// Smooth-follow camera with decaying shake and screen/world transforms.
 
 import { VIEW } from './config.js';
 
-export function createCamera() {
-  return { x: 0, y: 0, zoom: 1, shake: 0, shakeSeed: 0 };
-}
+export class Camera {
+  constructor() {
+    this.x = 0;
+    this.y = 0;
+    this.shake = 0;
+    this.t = 0;
+    this.offX = 0;
+    this.offY = 0;
+  }
 
-export function snapCamera(cam, ship, world) {
-  cam.x = clamp(ship.x - VIEW.width / 2 / cam.zoom, 0, world.width - VIEW.width / cam.zoom);
-  cam.y = clamp(ship.y - VIEW.height / 2 / cam.zoom, 0, world.height - VIEW.height / cam.zoom);
-}
+  snapTo(x, y) {
+    this.x = x;
+    this.y = y;
+  }
 
-export function followCamera(cam, ship, world, dt) {
-  const targetX = clamp(ship.x - VIEW.width / 2 / cam.zoom, 0, Math.max(0, world.width - VIEW.width / cam.zoom));
-  const targetY = clamp(ship.y - VIEW.height / 2 / cam.zoom, 0, Math.max(0, world.height - VIEW.height / cam.zoom));
-  const ease = Math.min(1, 5.5 * dt);
-  cam.x += (targetX - cam.x) * ease;
-  cam.y += (targetY - cam.y) * ease;
-  cam.shake = Math.max(0, cam.shake - dt * 2.4);
-  cam.shakeSeed += dt * 60;
-}
+  addShake(mag) {
+    this.shake = Math.min(26, Math.max(this.shake, mag));
+  }
 
-// shakeOffset gives the renderer a deterministic wobble for hits and flares.
-export function shakeOffset(cam) {
-  if (cam.shake <= 0.001) return { x: 0, y: 0 };
-  const a = cam.shakeSeed * 12.9898;
-  const b = cam.shakeSeed * 78.233;
-  const s = cam.shake * 9;
-  return {
-    x: Math.sin(a) * s,
-    y: Math.cos(b) * s,
-  };
-}
+  follow(target, dt) {
+    this.t += dt;
+    const k = 1 - Math.exp(-5.5 * dt);
+    this.x += (target.x - this.x) * k;
+    this.y += (target.y - this.y) * k;
+    this.shake *= Math.exp(-4 * dt);
+    if (this.shake < 0.05) this.shake = 0;
+    // Deterministic pseudo-random shake offsets (no Math.random).
+    this.offX = this.shake * Math.sin(this.t * 61.3) * Math.sin(this.t * 17.1);
+    this.offY = this.shake * Math.cos(this.t * 53.7) * Math.sin(this.t * 23.9);
+  }
 
-export function worldToScreen(cam, p) {
-  return { x: (p.x - cam.x) * cam.zoom, y: (p.y - cam.y) * cam.zoom };
-}
+  worldToScreen(x, y) {
+    return {
+      x: x - this.x + VIEW.w / 2 + this.offX,
+      y: y - this.y + VIEW.h / 2 + this.offY,
+    };
+  }
 
-export function screenToWorld(cam, p) {
-  return { x: p.x / cam.zoom + cam.x, y: p.y / cam.zoom + cam.y };
-}
-
-export function onScreen(cam, p, pad) {
-  const s = worldToScreen(cam, p);
-  return s.x > -pad && s.x < VIEW.width + pad && s.y > -pad && s.y < VIEW.height + pad;
-}
-
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
+  screenToWorld(sx, sy) {
+    return {
+      x: sx + this.x - VIEW.w / 2 - this.offX,
+      y: sy + this.y - VIEW.h / 2 - this.offY,
+    };
+  }
 }

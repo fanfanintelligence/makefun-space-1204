@@ -1,101 +1,86 @@
-// ship.js — the survey cutter Quill: thrust, drift, fuel burn, hull damage.
-// Flight is semi-Newtonian: heading from the mouse, W thrusts along it,
-// A/D nudge the nose, release and the cutter keeps drifting.
+// Semi-Newtonian survey cutter: eased throttle, drag, speed cap, fuel burn.
 
-import { SHIP } from './config.js';
+import { SHIP, WORLD } from './config.js';
 
-export function createShip(x, y) {
-  return {
-    x,
-    y,
-    vx: 0,
-    vy: 0,
-    heading: -Math.PI / 4,
-    throttle: 0,          // 0..1, eased toward input for a weighty feel
-    boosting: false,
-    fuel: SHIP.fuelMax,
-    hull: SHIP.hullMax,
-    invuln: 0,
-    engineGlow: 0,
-    alive: true,
-  };
-}
-
-export function shipSpeed(ship) {
-  return Math.hypot(ship.vx, ship.vy);
-}
-
-export function fuelBurnRate(ship) {
-  if (!ship.alive) return 0;
-  const base = ship.boosting ? SHIP.boostFuelPerSec : SHIP.thrustFuelPerSec;
-  return base * ship.throttle;
-}
-
-function clampHeading(ship, target) {
-  let delta = target - ship.heading;
-  while (delta > Math.PI) delta -= Math.PI * 2;
-  while (delta < -Math.PI) delta += Math.PI * 2;
-  const step = SHIP.turnRate * Math.sign(delta) * Math.min(1, Math.abs(delta) * 6);
-  ship.heading += step;
-}
-
-// stepShip integrates one frame. input carries aim (world point), thrust,
-// turn keys and boost; world supplies nothing here on purpose.
-export function stepShip(ship, input, dt) {
-  if (!ship.alive) return;
-
-  const wantTurn = (input.turnLeft ? -1 : 0) + (input.turnRight ? 1 : 0);
-  if (wantTurn !== 0) {
-    ship.heading += wantTurn * SHIP.turnRate * dt;
-  } else if (input.aim) {
-    clampHeading(ship, Math.atan2(input.aim.y - ship.y, input.aim.x - ship.x));
+export class Ship {
+  constructor(x, y, heading = -Math.PI / 2) {
+    this.x = x;
+    this.y = y;
+    this.heading = heading;
+    this.vx = 0;
+    this.vy = 0;
+    this.throttle = 0;        // eased actual throttle [0..1]
+    this.boosting = false;
+    this.fuel = SHIP.fuelMax;
+    this.hull = SHIP.hullMax;
+    this.invuln = 0;          // seconds of damage immunity remaining
+    this.hitFlash = 0;
   }
 
-  const wantThrottle = input.thrust ? (input.boost ? 1 : 0.72) : 0;
-  const ease = wantThrottle > ship.throttle ? 3.4 : 2.2;
-  ship.throttle += (wantThrottle - ship.throttle) * Math.min(1, ease * dt);
-  ship.boosting = Boolean(input.boost && input.thrust && ship.fuel > 4);
-
-  const accel = SHIP.accel * ship.throttle * (ship.boosting ? SHIP.boostMultiplier : 1);
-  ship.vx += Math.cos(ship.heading) * accel * dt;
-  ship.vy += Math.sin(ship.heading) * accel * dt;
-
-  const dragK = Math.exp(-SHIP.drag * dt);
-  ship.vx *= dragK;
-  ship.vy *= dragK;
-
-  const speed = shipSpeed(ship);
-  const cap = SHIP.maxSpeed * (ship.boosting ? SHIP.boostMultiplier : 1);
-  if (speed > cap) {
-    ship.vx *= cap / speed;
-    ship.vy *= cap / speed;
+  speed() {
+    return Math.hypot(this.vx, this.vy);
   }
 
-  ship.x += ship.vx * dt;
-  ship.y += ship.vy * dt;
+  // input: { thrust: bool, boost: bool, turn: -1|0|1 }
+  step(dt, input) {
+    // Turning.
+    const turn = input.turn || 0;
+    this.heading += turn * SHIP.turnRate * dt;
 
-  ship.fuel = Math.max(0, ship.fuel - fuelBurnRate(ship) * dt);
-  if (ship.fuel <= 0) ship.throttle = Math.min(ship.throttle, 0.15);
+    // Throttle eases toward the commanded value (0 or 1); zero fuel grounds it.
+    const outOfFuel = this.fuel <= 0;
+    const command = input.thrust && !outOfFuel ? 1 : 0;
+    this.boosting = Boolean(input.boost && !outOfFuel && input.thrust && this.fuel > 0);
+    const ease = SHIP.throttleEase * dt;
+    if (this.throttle < command) this.throttle = Math.min(command, this.throttle + ease);
+    else if (this.throttle > command) this.throttle = Math.max(command, this.throttle - ease);
 
-  ship.engineGlow += ((ship.throttle > 0.05 ? ship.throttle : 0) - ship.engineGlow) * Math.min(1, 10 * dt);
-  ship.invuln = Math.max(0, ship.invuln - dt);
-}
+    // Acceleration along heading plus drag.
+    if (this.throttle > 0.02) {
+      const power = SHIP.accel * this.throttle * (this.boosting ? 1.8 : 1);
+      this.vx += Math.cos(this.heading) * power * dt;
+      this.vy += Math.sin(this.heading) * power * dt;
 
-export function applyWorldBounds(ship, world) {
-  const m = 26;
-  if (ship.x < m) { ship.x = m; ship.vx = Math.abs(ship.vx) * 0.35; }
-  if (ship.x > world.width - m) { ship.x = world.width - m; ship.vx = -Math.abs(ship.vx) * 0.35; }
-  if (ship.y < m) { ship.y = m; ship.vy = Math.abs(ship.vy) * 0.35; }
-  if (ship.y > world.height - m) { ship.y = world.height - m; ship.vy = -Math.abs(ship.vy) * 0.35; }
-}
+      const burn = (this.boosting ? SHIP.boostFuelPerSec : SHIP.thrustFuelPerSec) * this.throttle;
+      this.fuel = Math.max(0, this.fuel - burn * dt);
+    }
+    const drag = 1 - Math.min(1, SHIP.drag * dt);
+    this.vx *= drag;
+    this.vy *= drag;
 
-export function damageShip(ship, amount) {
-  if (ship.invuln > 0) return false;
-  ship.hull = Math.max(0, ship.hull - amount);
-  ship.invuln = SHIP.invulnAfterHitSec;
-  return true;
-}
+    // Hard speed cap.
+    const sp = this.speed();
+    if (sp > SHIP.maxSpeed) {
+      const k = SHIP.maxSpeed / sp;
+      this.vx *= k;
+      this.vy *= k;
+    }
 
-export function refuelShip(ship, amount) {
-  ship.fuel = Math.min(SHIP.fuelMax, ship.fuel + amount);
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+
+    // Soft world bounds: bounce back inward.
+    if (this.x < SHIP.radius) { this.x = SHIP.radius; this.vx = Math.abs(this.vx) * 0.5; }
+    if (this.x > WORLD.w - SHIP.radius) { this.x = WORLD.w - SHIP.radius; this.vx = -Math.abs(this.vx) * 0.5; }
+    if (this.y < SHIP.radius) { this.y = SHIP.radius; this.vy = Math.abs(this.vy) * 0.5; }
+    if (this.y > WORLD.h - SHIP.radius) { this.y = WORLD.h - SHIP.radius; this.vy = -Math.abs(this.vy) * 0.5; }
+
+    if (this.invuln > 0) this.invuln -= dt;
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+  }
+
+  // Returns true if damage actually landed (not blocked by i-frames).
+  damage(amount) {
+    if (this.invuln > 0) return false;
+    this.hull = Math.max(0, this.hull - amount);
+    this.invuln = SHIP.invulnSec;
+    this.hitFlash = 0.35;
+    return true;
+  }
+
+  refuel(amount) {
+    const before = this.fuel;
+    this.fuel = Math.min(SHIP.fuelMax, this.fuel + amount);
+    return this.fuel - before;
+  }
 }

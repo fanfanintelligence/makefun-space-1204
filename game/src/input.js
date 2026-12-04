@@ -1,77 +1,46 @@
-// input.js — keyboard and mouse state, normalised once per frame for the
-// ship, scanner and UI screens. Keys: WASD/arrows thrust+turn, Space scan,
-// Shift boost; the mouse aims the cutter and sets waypoints.
+// Keyboard + optional mouse-aim input.
 
-export function createInput(canvas) {
-  const state = {
-    thrust: false,
-    boost: false,
-    turnLeft: false,
-    turnRight: false,
-    scan: false,
-    aim: null,            // world point the mouse aims at (filled by main.js)
-    aimScreen: null,      // raw canvas pixels
-    clicked: false,
-    enterPressed: false,
-    restartPressed: false,
-    mutePressed: false,
-  };
+export class Input {
+  constructor(canvas) {
+    this.keys = new Set();
+    this.pressed = new Set();     // one-shot presses consumed per frame
+    this.mouse = { x: 640, y: 400, down: false, active: false };
+    this.canvas = canvas;
 
-  const keyMap = new Map([
-    ['KeyW', 'thrust'], ['ArrowUp', 'thrust'],
-    ['ShiftLeft', 'boost'], ['ShiftRight', 'boost'],
-    ['KeyA', 'turnLeft'], ['ArrowLeft', 'turnLeft'],
-    ['KeyD', 'turnRight'], ['ArrowRight', 'turnRight'],
-    ['KeyQ', 'turnLeft'], ['KeyE', 'turnRight'],
-    ['Space', 'scan'],
-  ]);
+    window.addEventListener('keydown', (e) => {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ShiftLeft', 'Tab'].includes(e.code)) e.preventDefault();
+      if (!this.keys.has(e.code)) this.pressed.add(e.code);
+      this.keys.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
 
-  window.addEventListener('keydown', (event) => {
-    const mapped = keyMap.get(event.code);
-    if (mapped) {
-      state[mapped] = true;
-      if (event.code === 'Space') event.preventDefault();
-    }
-    if (event.code === 'Enter' || event.code === 'NumpadEnter') state.enterPressed = true;
-    if (event.code === 'KeyR') state.restartPressed = true;
-    if (event.code === 'KeyM') state.mutePressed = true;
-  });
+    canvas.addEventListener('mousemove', (e) => {
+      const r = canvas.getBoundingClientRect();
+      this.mouse.x = ((e.clientX - r.left) / r.width) * canvas.width;
+      this.mouse.y = ((e.clientY - r.top) / r.height) * canvas.height;
+      this.mouse.active = true;
+    });
+    canvas.addEventListener('mousedown', () => { this.mouse.down = true; });
+    window.addEventListener('mouseup', () => { this.mouse.down = false; });
+  }
 
-  window.addEventListener('keyup', (event) => {
-    const mapped = keyMap.get(event.code);
-    if (mapped) state[mapped] = false;
-  });
-
-  canvas.addEventListener('mousemove', (event) => {
-    const rect = canvas.getBoundingClientRect();
-    state.aimScreen = {
-      x: (event.clientX - rect.left) * (canvas.width / rect.width),
-      y: (event.clientY - rect.top) * (canvas.height / rect.height),
+  // Consolidated control state for one simulation step.
+  read() {
+    const k = this.keys;
+    return {
+      thrust: k.has('KeyW') || k.has('ArrowUp'),
+      brake: k.has('KeyS') || k.has('ArrowDown'),
+      turn: (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0),
+      boost: k.has('ShiftLeft') || k.has('ShiftRight'),
+      scan: k.has('Space'),
+      restart: this.pressed.has('KeyR'),
+      mute: this.pressed.has('KeyM'),
+      begin: this.pressed.has('Enter'),
     };
-  });
+  }
 
-  canvas.addEventListener('mousedown', () => {
-    state.clicked = true;
-    canvas.focus();
-  });
-
-  window.addEventListener('blur', () => {
-    state.thrust = false;
-    state.boost = false;
-    state.turnLeft = false;
-    state.turnRight = false;
-    state.scan = false;
-  });
-
-  return state;
-}
-
-// consumeClicks clears the one-shot flags after main.js has read them.
-export function consumeClicks(state) {
-  const out = { clicked: state.clicked, enter: state.enterPressed, restart: state.restartPressed, mute: state.mutePressed };
-  state.clicked = false;
-  state.enterPressed = false;
-  state.restartPressed = false;
-  state.mutePressed = false;
-  return out;
+  endFrame() {
+    this.pressed.clear();
+  }
 }

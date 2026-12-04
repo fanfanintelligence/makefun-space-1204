@@ -1,112 +1,129 @@
-// config.js — every tuning number, palette entry and name table the game reads.
-// One place to balance Cartograph: Driftfall Sector without hunting through systems.
+// Central tuning constants for Cartograph: Driftfall Sector.
 
-export const VIEW = { width: 1280, height: 800 };
+export const VIEW = { w: 1280, h: 800 };
 
-export const WORLD = {
-  width: 3600,
-  height: 2600,
-  starLayerCount: 3,
-  nebulaBlobMin: 5,
-  nebulaBlobMax: 9,
-};
+export const WORLD = { w: 3600, h: 2600 };
 
 export const SHIP = {
-  accel: 420,           // px/s^2 under thrust
-  turnRate: 2.6,        // rad/s under A/D or Q/E
-  drag: 0.22,           // gentle space drag so flight stays controllable
-  maxSpeed: 560,
-  boostMultiplier: 1.9,
-  boostFuelPerSec: 10,
-  thrustFuelPerSec: 3.5,
   fuelMax: 200,
-  hullMax: 100,
-  invulnAfterHitSec: 0.9,
+  thrustFuelPerSec: 3.5,
+  boostFuelPerSec: 10,
   scanRadius: 260,
   scanTimeSec: 1.4,
-  respawnFuelBonus: 90,
+  accel: 420,
+  maxSpeed: 560,
+  drag: 0.55,
+  turnRate: 2.8,          // rad/s
+  throttleEase: 3.2,      // how fast throttle approaches commanded
+  hullMax: 100,
+  radius: 18,             // collision radius
+  invulnSec: 0.8,
+  size: 37,               // visual length of delta polygon
 };
 
-export const SCORING = {
-  perDiscovery: 250,
-  rarityBonus: { common: 0, uncommon: 150, rare: 400, legendary: 900 },
-  perSectorCleared: 1500,
-  perFuelLeftOnExit: 12,
-};
-
-export const SITES = {
-  planetMin: 5,
-  planetMax: 8,
-  asteroidMin: 4,
-  asteroidMax: 7,
-  derelictMin: 1,
-  derelictMax: 2,
-  buoyMin: 3,
-  buoyMax: 5,
-  minSpacing: 300,
+export const SCAN = {
+  bleedRate: 0.55,        // progress lost per second when scanner released
 };
 
 export const HAZARDS = {
-  flareEverySecMin: 26,
-  flareEverySecMax: 44,
-  flareWarnSec: 4.2,
-  flareDamagePerSec: 16,
-  asteroidDriftSpeed: 26,
-  asteroidDamage: 8,
+  flareEverySec: [22, 38],     // gap between flare storms
+  flareWarnSec: 2.6,           // telegraph duration before sweep
+  flareSweepSpeed: 620,        // px/s band travel
+  flareBandWidth: [240, 460],  // px
+  flareDamagePerSec: 15,       // hull lost while inside sweeping band
+  rockDamage: 9,               // hull lost per asteroid contact
+  shoalDriftSpeed: [8, 26],    // px/s rock drift within a shoal
 };
+
+export const SCORE = {
+  planet: 340,
+  shoal: 210,
+  derelict: 260,
+  buoy: 120,
+  beacon: 800,
+};
+
+export const REFUEL = { amount: 90, contactRange: 70 };
 
 export const PALETTE = {
-  ink: '#05070f',
-  deep: '#0a1020',
-  hull: '#cfd9e6',
-  hullShade: '#7e8ba0',
-  accent: '#55e6c1',
-  warn: '#ffb454',
-  danger: '#ff5d6c',
-  text: '#e8f0f8',
-  dim: '#8ba3bd',
-  fuel: '#5ad1ff',
-  fuelLow: '#ff8f6b',
-  log: 'rgba(10, 18, 34, 0.78)',
-  grid: 'rgba(90, 209, 255, 0.06)',
+  bg: '#05070f',
+  starfield: '#9fd8ff',
+  teal: '#55e6c1',
+  tealDim: 'rgba(85,230,193,0.35)',
+  amber: '#ffb454',
+  red: '#ff5d73',
+  hull: '#e8f2ff',
+  text: '#cfe3ee',
+  dim: 'rgba(120,160,190,0.55)',
+  panel: 'rgba(10,16,30,0.72)',
+  modal: 'rgba(6,10,22,0.975)',
 };
 
-export const SECTOR_NAMES = [
-  'Driftfall Verge', 'Ashen Veil', 'Cinder Steps', 'Pale Lantern',
-  'Hollow Tide', 'Vitreous Reach', 'Ninefold Deep', 'Umbral Ledger',
-];
+export const FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
-export const WORLD_NAMES = [
-  'Thessaly', 'Orken', 'Vellum', 'Mara', 'Cindral', 'Perrin', 'Aosch',
-  'Ibium', 'Nyx', 'Tolmen', 'Sable', 'Ferrous', 'Calder', 'Wren', 'Orrin',
-];
-
-export const WORLD_SUFFIXES = ['I', 'II', 'III', 'IV', 'V', 'Minor', 'Major', 'Last'];
-
-export const DISCOVERY_TAGS = [
-  'ammonia seas', 'glass rain storms', 'a ring of wrecked probes', 'tidally locked ember fields',
-  'singing magnetic poles', 'frozen methane delta', 'orbital guano terraces',
-  'a planet-sized scratch', 'dust spirals of unknown origin', 'radioactive auroras',
-  'crushed moonlets in the rings', 'a wind that smells of iron in the spectrograph',
-];
-
-export const DERELICT_LOGS = [
-  'salvaged manifest: crew evacuated, no distress beacon logged',
-  'salvaged beacon: "do not trust the quiet here" — last entry',
-  'salvaged hull plate: etched with 219 tally marks',
-  'salvaged fuel cells: hull scored by micrometeoroid bloom',
-  'salvaged chart core: half a sector the Guild never filed',
-];
-
-export const OBJECTIVE_TEXT =
-  'Scan every point of interest, then reach the warp beacon when it wakes.';
-
-export const DEMO = {
-  fixedSeed: 0xA11CE,
-  defaultSeconds: 45,
-};
-
-export const AUDIO = {
-  masterGain: 0.5,
-  enabledDefault: true,
+export const NAMES = {
+  planet: [
+    'Vesper-9', 'Cormorant', 'Halcyon Deep', 'Tallow Star', 'Nine Rivers',
+    'Pale Anodyne', 'Kestrel Fall', 'Ossuary Prime', 'Lullaby', 'Ferrous Bloom',
+    'Glass Meridian', 'Ashen Tide', 'Quill\'s Rest', 'Umbral Garden', 'Salt Meridian',
+    'Cinder Vespers', 'Thistle Void', 'Low Cathedral',
+  ],
+  shoal: [
+    'Miller\'s Shoal', 'The Ribcage', 'Grit Cathedral', 'Slow Rapids',
+    'Chaff Belt', 'Widow\'s Gravel', 'The Spilled Bowl', 'Teeth of Halden',
+    'Marrow Field', 'The Long Crush',
+  ],
+  derelict: [
+    'MV Pauper\'s Song', 'ISV Kestrel', 'The Quiet Lattice', 'HX-4 "Tidewrack"',
+    'Caryatid Wreck', 'The Folded hull', 'Oubliette-7', 'Bell-Rig Wreck',
+    'Dustmarked Cutter', 'The Last Perihelion',
+  ],
+  buoy: [
+    'Depot Kite', 'Amber Pin', 'Waypoint Lull', 'Tallow Depot',
+    'Ferry Node 12', 'Pit Stop Null', 'Cinder Buoy', 'Hearth Pin',
+  ],
+  beacon: ['Beacon Anchorite', 'Beacon Vespertine', 'Beacon Lone Harp', 'Beacon Cinderbell'],
+  sector: [
+    'Driftfall', 'Pale Verge', 'Hollow March', 'Tallow Reach', 'Quiet Fathom',
+    'Ashen Clove', 'Umber Sound', 'Ferryman\'s Grief',
+  ],
+  logTags: {
+    planet: [
+      'weatherless seas under a borrowed sun',
+      'wind-carved canyons, no witnesses',
+      'a world the color of old bruises',
+      'storm fronts coiled like sleeping rope',
+      'ice shelves calving into black water',
+      'amber dust suspended above the terminator',
+      'volcanic glass plains, mirror-flat',
+      'rings of debris casting afternoon shadows',
+    ],
+    shoal: [
+      'stones keeping ancient, slow arguments',
+      'a gravel river with nowhere to flow',
+      'rocks humming at a pitch below hearing',
+      'the leftover rubble of an unfinished moon',
+      'drifting ballast from a hundred years ago',
+      'metal-flecked stones turning like millwheels',
+    ],
+    derelict: [
+      'hull scoured bright on one side only',
+      'cargo bays full of someone\'s patience',
+      'a beacon still faithful, still unanswered',
+      'pressure scars blooming like frost-flowers',
+      'logs end mid-sentence, decades ago',
+      'paint peeled to bare alloy, edges still sharp',
+    ],
+    buoy: [
+      'fuel, silence, and a small amber light',
+      'someone kept this depot honest',
+      'pumps warm, tanks full, no one aboard',
+      'the only warm thing for a parsec',
+      'a lantern left burning for strangers',
+    ],
+    beacon: [
+      'the gate hums; the next sector opens',
+      'anchor light steady across the dark',
+    ],
+  },
 };

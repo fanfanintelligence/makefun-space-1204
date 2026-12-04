@@ -1,86 +1,99 @@
-// hazards.js — flare storms and asteroid drift: the reason a route through a
-// sector is a decision. Flares sweep a band of the map after a visible warning.
+// Flare storms (telegraphed warning band, then a damaging sweep) and
+// drifting asteroid shoals with ship contact damage.
 
-import { HAZARDS, PALETTE } from './config.js';
+import { WORLD, HAZARDS, SHIP } from './config.js';
 
-export function createHazards(rng) {
-  return {
-    nextFlareAt: rng.range(HAZARDS.flareEverySecMin, HAZARDS.flareEverySecMax),
-    flare: null,        // { phase: 'warn'|'sweep', t, band, width, side }
-    time: 0,
-    shake: 0,
-  };
-}
+export class Hazards {
+  constructor(rng) {
+    this.rng = rng;
+    this.storm = null;
+    this.nextStormAt = rng.range(HAZARDS.flareEverySec[0], HAZARDS.flareEverySec[1]) * 0.6;
+    this.events = [];   // {type:'warn'|'sweep'|'end'} for audio/hooks
+  }
 
-function bandFor(rng, world) {
-  const vertical = rng.chance(0.5);
-  return {
-    vertical,
-    pos: rng.range(0.15, 0.85) * (vertical ? world.width : world.height),
-    width: rng.range(420, 760),
-  };
-}
+  // Whether the band currently threatens a point: inside the band now, or
+  // its leading edge will reach the point within `lookahead` seconds.
+  threatAt(x, y, lookahead = 1.5) {
+    const st = this.storm;
+    if (!st || st.phase === 'end') return false;
+    const c = st.vertical ? x : y;
+    if (Math.abs(c - st.pos) < st.width / 2) return true;
+    const front = st.pos + st.dir * (st.width / 2);
+    const t = (c - front) / (st.dir * st.speed);
+    return t > 0 && t < lookahead + 0.15;
+  }
 
-// stepHazards advances flares and cluster drift. Returns events:
-// { kind:'flare-warn' } when a storm telegraphs, { kind:'flare-sweep' } at
-// peak, { kind:'rock-hit', site } on an asteroid collision.
-export function stepHazards(hazards, dt, world, sector, ship, rng) {
-  const events = [];
-  hazards.time += dt;
-  hazards.shake = Math.max(0, hazards.shake - dt * 3);
+  step(dt, time, ship, sites) {
+    // --- flare storm lifecycle ---
+    if (!this.storm && time >= this.nextStormAt) {
+      const vertical = this.rng.chance(0.5);
+      const extent = vertical ? WORLD.w : WORLD.h;
+      const dir = this.rng.sign();
+      this.storm = {
+        phase: 'warn',
+        vertical,
+        width: this.rng.range(...HAZARDS.flareBandWidth),
+        pos: vertical
+          ? (dir > 0 ? -this.rng.range(200, 700) : extent + this.rng.range(200, 700))
+          : (dir > 0 ? -this.rng.range(200, 700) : extent + this.rng.range(200, 700)),
+        dir,
+        speed: HAZARDS.flareSweepSpeed,
+        warnUntil: time + HAZARDS.flareWarnSec,
+      };
+      this.events.push({ type: 'warn' });
+    }
 
-  for (const site of sector.sites) {
-    if (site.type !== 'asteroids') continue;
-    site.x += site.vx * dt;
-    site.y += site.vy * dt;
-    if (site.x < 160 || site.x > world.width - 160) site.vx *= -1;
-    if (site.y < 160 || site.y > world.height - 160) site.vy *= -1;
-    for (const rock of site.rocks) {
-      const rx = site.x + rock.ox;
-      const ry = site.y + rock.oy;
-      const d = Math.hypot(rx - ship.x, ry - ship.y);
-      if (d < rock.size + 18) {
-        const hit = Math.hypot(ship.vx, ship.vy) > 90;
-        if (hit) {
-          events.push({ kind: 'rock-hit', site });
-          ship.vx *= -0.55;
-          ship.vy *= -0.55;
-          hazards.shake = 1;
-          break;
+    const st = this.storm;
+    if (st) {
+      if (st.phase === 'warn' && time >= st.warnUntil) {
+        st.phase = 'sweep';
+        this.events.push({ type: 'sweep' });
+      }
+      if (st.phase === 'sweep') {
+        st.pos += st.dir * st.speed * dt;
+        const c = st.vertical ? ship.x : ship.y;
+        if (Math.abs(c - st.pos) < st.width / 2) {
+          // Continuous band burn (bypasses per-hit i-frames via direct hull loss).
+          ship.hull = Math.max(0, ship.hull - HAZARDS.flareDamagePerSec * dt);
+          ship.hitFlash = Math.max(ship.hitFlash, 0.15);
+        }
+        const extent = st.vertical ? WORLD.w : WORLD.h;
+        if (st.pos < -900 || st.pos > extent + 900) {
+          this.storm = null;
+          this.nextStormAt = time + this.rng.range(...HAZARDS.flareEverySec);
+          this.events.push({ type: 'end' });
         }
       }
     }
-  }
 
-  if (!hazards.flare && hazards.time >= hazards.nextFlareAt) {
-    hazards.flare = { phase: 'warn', t: 0, band: bandFor(rng, world) };
-    events.push({ kind: 'flare-warn' });
-  }
-
-  if (hazards.flare) {
-    const f = hazards.flare;
-    f.t += dt;
-    if (f.phase === 'warn' && f.t >= HAZARDS.flareWarnSec) {
-      f.phase = 'sweep';
-      f.t = 0;
-      events.push({ kind: 'flare-sweep' });
-      hazards.shake = 1.4;
-    } else if (f.phase === 'sweep' && f.t >= 1.6) {
-      hazards.flare = null;
-      hazards.nextFlareAt = hazards.time + rng.range(HAZARDS.flareEverySecMin, HAZARDS.flareEverySecMax);
-    } else if (f.phase === 'sweep') {
-      const p = f.t / 1.6;
-      const travel = (f.band.vertical ? world.width : world.height) * (p * 1.4 - 0.2);
-      if (Math.abs((f.band.vertical ? ship.x : ship.y) - travel) < f.band.width * 0.5) {
-        events.push({ kind: 'flare-burn' });
+    // --- asteroid shoal drift + contact ---
+    let hit = false;
+    for (const site of sites) {
+      if (site.kind !== 'shoal') continue;
+      for (const rock of site.rocks) {
+        rock.a += rock.angular * dt;
+        rock.x = site.x + Math.cos(rock.a) * rock.orbit;
+        rock.y = site.y + Math.sin(rock.a) * rock.orbit;
+        const d = Math.hypot(rock.x - ship.x, rock.y - ship.y);
+        if (d < rock.r + SHIP.radius) {
+          // Push the ship out of the rock and take a hit.
+          const nx = (ship.x - rock.x) / (d || 1);
+          const ny = (ship.y - rock.y) / (d || 1);
+          const push = rock.r + SHIP.radius - d;
+          ship.x += nx * push;
+          ship.y += ny * push;
+          ship.vx += nx * 90;
+          ship.vy += ny * 90;
+          if (ship.damage(HAZARDS.rockDamage)) hit = true;
+        }
       }
     }
+    return { hit };
   }
-  return events;
-}
 
-export function flareColor(alpha) {
-  return `rgba(255, 120, 80, ${alpha})`;
+  drainEvents() {
+    const ev = this.events;
+    this.events = [];
+    return ev;
+  }
 }
-
-export const HAZARD_COLORS = { warn: PALETTE.warn, sweep: PALETTE.danger };

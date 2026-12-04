@@ -1,180 +1,109 @@
-// hud.js — the ship's instrument frame: chart value (score) top-centre,
-// fuel and hull gauges top-left, sector/objective top-right, the discovery
-// log bottom-left, velocity and flow bottom-right, off-screen site markers.
+// HUD: fuel/hull bars, chart value, sector readouts, discovery log, legend.
 
-import { VIEW, PALETTE, SHIP, OBJECTIVE_TEXT } from './config.js';
+import { VIEW, SHIP, PALETTE, FONT } from './config.js';
 
-const MONO = 'ui-monospace, Menlo, Consolas, monospace';
+function fmt(n) { return String(Math.round(n)); }
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+function clock(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function gauge(ctx, x, y, w, label, frac, color, lowColor) {
-  ctx.font = `600 11px ${MONO}`;
+function bar(ctx, x, y, w, h, frac, color, labelText, valueText) {
+  ctx.fillStyle = PALETTE.panel;
+  ctx.fillRect(x - 6, y - 20, w + 12, h + 32);
+  ctx.font = `11px ${FONT}`;
   ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.dim;
-  ctx.fillText(label, x, y - 5);
-  ctx.fillStyle = 'rgba(8, 14, 28, 0.7)';
-  roundRect(ctx, x, y, w, 10, 5);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(139, 163, 189, 0.35)';
-  ctx.lineWidth = 1;
-  roundRect(ctx, x, y, w, 10, 5);
-  ctx.stroke();
-  const fill = Math.max(0, Math.min(1, frac));
-  if (fill > 0.02) {
-    ctx.fillStyle = frac < 0.25 && lowColor ? lowColor : color;
-    roundRect(ctx, x + 1, y + 1, (w - 2) * fill, 8, 4);
-    ctx.fill();
-  }
   ctx.fillStyle = PALETTE.text;
-  ctx.font = `700 10px ${MONO}`;
+  ctx.fillText(labelText, x, y - 6);
   ctx.textAlign = 'right';
-  ctx.fillText(Math.round(frac * 100) + '%', x + w + 34, y + 9);
+  ctx.fillStyle = color;
+  ctx.fillText(valueText, x + w, y - 6);
+  ctx.strokeStyle = 'rgba(120,160,190,0.4)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = color;
+  ctx.fillRect(x + 1, y + 1, Math.max(0, (w - 2) * Math.min(1, frac)), h - 2);
 }
 
 export function drawHud(ctx, game) {
-  const { ship, sector, score, discoveries, scanLog } = game;
+  const W = VIEW.w;
 
-  // Top centre: the chart value — this run's score, the biggest figure on screen.
+  // Top-left: FUEL + HULL bars.
+  bar(ctx, 20, 34, 240, 14, game.ship.fuel / SHIP.fuelMax, PALETTE.amber,
+    'FUEL', `${fmt(game.ship.fuel)} / ${SHIP.fuelMax}`);
+  bar(ctx, 20, 82, 240, 14, game.ship.hull / SHIP.hullMax,
+    game.ship.hull > 30 ? PALETTE.teal : PALETTE.red,
+    'HULL', `${fmt(game.ship.hull)} / ${SHIP.hullMax}`);
+
+  // Top-center: CHART VALUE.
   ctx.textAlign = 'center';
-  ctx.fillStyle = PALETTE.log;
-  roundRect(ctx, VIEW.width / 2 - 150, 10, 300, 46, 10);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(85, 230, 193, 0.35)';
-  ctx.lineWidth = 1;
-  roundRect(ctx, VIEW.width / 2 - 150, 10, 300, 46, 10);
-  ctx.stroke();
+  ctx.font = `13px ${FONT}`;
   ctx.fillStyle = PALETTE.dim;
-  ctx.font = `600 10px ${MONO}`;
-  ctx.fillText('CHART VALUE — QUILL SURVEY LEDGER', VIEW.width / 2, 27);
-  ctx.fillStyle = PALETTE.text;
-  ctx.font = `800 24px ${MONO}`;
-  ctx.fillText(Math.floor(score).toLocaleString('en-US'), VIEW.width / 2, 50);
+  ctx.fillText('CHART VALUE', W / 2, 30);
+  ctx.font = `bold 34px ${FONT}`;
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillText(fmt(game.score), W / 2, 62);
 
-  // Top left: fuel and hull — the two resource figures.
-  const fuelFrac = ship.fuel / SHIP.fuelMax;
-  const hullFrac = ship.hull / SHIP.hullMax;
-  gauge(ctx, 20, 26, 190, 'FUEL', fuelFrac, PALETTE.fuel, PALETTE.fuelLow);
-  gauge(ctx, 20, 58, 190, 'HULL', hullFrac, PALETTE.accent, PALETTE.danger);
-  if (fuelFrac < 0.25) {
-    ctx.fillStyle = PALETTE.fuelLow;
-    ctx.font = `700 10px ${MONO}`;
-    ctx.textAlign = 'left';
-    ctx.fillText('LOW FUEL — FIND A BUOY', 20, 86);
-  }
-
-  // Top right: sector, objective counter, mission clock.
+  // Top-right: sector + progress + clock.
   ctx.textAlign = 'right';
-  const mapped = scanLog.totalDone;
-  const total = scanLog.totalSites;
-  ctx.fillStyle = PALETTE.log;
-  roundRect(ctx, VIEW.width - 280, 10, 260, 62, 10);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(139, 163, 189, 0.25)';
-  roundRect(ctx, VIEW.width - 280, 10, 260, 62, 10);
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.accent;
-  ctx.font = `700 13px ${MONO}`;
-  ctx.fillText(`SECTOR ${sector.index + 1} · ${sector.label.toUpperCase()}`, VIEW.width - 30, 30);
+  ctx.font = `13px ${FONT}`;
+  ctx.fillStyle = PALETTE.teal;
+  ctx.fillText(game.sector.name.toUpperCase(), W - 20, 30);
   ctx.fillStyle = PALETTE.text;
-  ctx.font = `600 12px ${MONO}`;
-  ctx.fillText(`SITES CHARTED ${mapped}/${total}`, VIEW.width - 30, 49);
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = `500 11px ${MONO}`;
-  const mins = Math.floor(game.missionTime / 60);
-  const secs = Math.floor(game.missionTime % 60);
-  ctx.fillText(`DRIFT CLOCK ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`, VIEW.width - 30, 65);
+  ctx.fillText(`SITES CHARTED ${game.mappedCount()}/${game.sectorTotal}`, W - 20, 50);
+  ctx.fillStyle = game.ship.fuel < SHIP.fuelMax * 0.2 ? PALETTE.red : PALETTE.dim;
+  ctx.fillText(`DRIFT CLOCK ${clock(game.time)}`, W - 20, 70);
 
-  // Bottom left: the discovery log — what was found, most recent first.
-  const log = scanLog.entries;
-  if (log.length > 0) {
-    const h = 30 + log.length * 20;
-    ctx.fillStyle = PALETTE.log;
-    roundRect(ctx, 20, VIEW.height - h - 16, 420, h, 10);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(85, 230, 193, 0.25)';
-    roundRect(ctx, 20, VIEW.height - h - 16, 420, h, 10);
-    ctx.stroke();
+  // Bottom-left: discovery log.
+  const log = game.log.slice(0, 6);
+  if (log.length) {
+    const boxH = 34 + log.length * 30;
+    const y0 = VIEW.h - boxH - 16;
+    ctx.fillStyle = PALETTE.panel;
+    ctx.fillRect(14, y0, 470, boxH);
+    ctx.strokeStyle = 'rgba(85,230,193,0.3)';
+    ctx.strokeRect(14, y0, 470, boxH);
     ctx.textAlign = 'left';
-    ctx.fillStyle = PALETTE.accent;
-    ctx.font = `700 11px ${MONO}`;
-    ctx.fillText('DISCOVERY LOG', 36, VIEW.height - h + 4);
-    log.slice(0, 5).forEach((entry, i) => {
-      const y = VIEW.height - h + 26 + i * 20;
-      ctx.fillStyle = entry.rarity === 'legendary' ? '#ffd76a' : entry.rarity === 'rare' ? PALETTE.accent : PALETTE.text;
-      ctx.font = `600 11px ${MONO}`;
-      const star = { common: '·', uncommon: '✦', rare: '★', legendary: '✷' }[entry.rarity] ?? '·';
-      const text = `${star} ${entry.name} — ${entry.tag}`;
-      ctx.fillText(text.length > 52 ? text.slice(0, 52) + '…' : text, 36, y);
+    ctx.font = `12px ${FONT}`;
+    ctx.fillStyle = PALETTE.teal;
+    ctx.fillText('— DISCOVERY LOG —', 28, y0 + 20);
+    log.forEach((entry, i) => {
+      const y = y0 + 40 + i * 28;
+      ctx.font = `bold 11px ${FONT}`;
+      ctx.fillStyle = PALETTE.text;
+      ctx.fillText(entry.name, 28, y);
+      const width = ctx.measureText(entry.name).width;
+      ctx.font = `italic 11px ${FONT}`;
+      ctx.fillStyle = PALETTE.dim;
+      ctx.fillText(' — ' + entry.tag, 28 + width, y);
     });
   }
 
-  // Bottom right: velocity and fuel flow.
-  const speed = Math.hypot(ship.vx, ship.vy);
+  // Bottom-right: controls legend.
+  const lines = [
+    'W THRUST   SHIFT BOOST',
+    'A / D TURN   MOUSE AIM',
+    'HOLD SPACE SCAN SITE',
+    'M MUTE   R RESTART',
+  ];
   ctx.textAlign = 'right';
-  ctx.fillStyle = PALETTE.dim;
-  ctx.font = `500 11px ${MONO}`;
-  ctx.fillText(`VEL ${speed.toFixed(0)} m/s · BURN ${(ship.throttle * (ship.boosting ? SHIP.boostFuelPerSec : SHIP.thrustFuelPerSec)).toFixed(1)}/s`, VIEW.width - 24, VIEW.height - 40);
-  ctx.fillStyle = PALETTE.dim;
-  ctx.fillText('W thrust · A/D turn · SHIFT boost · SPACE survey · R restart · M mute', VIEW.width - 24, VIEW.height - 22);
+  ctx.font = `11px ${FONT}`;
+  const lw = 250;
+  const lh = 16 * lines.length + 16;
+  ctx.fillStyle = PALETTE.panel;
+  ctx.fillRect(W - lw - 20, VIEW.h - lh - 16, lw, lh);
+  lines.forEach((line, i) => {
+    ctx.fillStyle = PALETTE.dim;
+    ctx.fillText(line, W - 32, VIEW.h - lh + 4 + i * 16 + 8);
+  });
 
-  if (game.mode === 'playing' && sector.beacon.awake && mapped >= total) {
+  // Fuel-low warning flashes near center.
+  if (game.ship.fuel < SHIP.fuelMax * 0.18 && Math.sin(game.time * 6) > 0) {
     ctx.textAlign = 'center';
-    ctx.fillStyle = PALETTE.accent;
-    ctx.font = `700 14px ${MONO}`;
-    ctx.fillText('SECTOR FULLY CHARTED — FLY TO THE WARP BEACON', VIEW.width / 2, VIEW.height - 60);
-  } else if (game.mode === 'playing') {
-    ctx.textAlign = 'center';
-    ctx.fillStyle = PALETTE.log;
-    roundRect(ctx, VIEW.width / 2 - 260, VIEW.height - 76, 520, 24, 8);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(139, 163, 189, 0.9)';
-    ctx.font = `500 11px ${MONO}`;
-    ctx.fillText(OBJECTIVE_TEXT, VIEW.width / 2, VIEW.height - 60);
-  }
-
-  drawOffScreenMarkers(ctx, game);
-}
-
-function drawOffScreenMarkers(ctx, game) {
-  const { cam, sector, ship } = game;
-  const cx = VIEW.width / 2;
-  const cy = VIEW.height / 2;
-  let shown = 0;
-  for (const site of sector.sites) {
-    if (shown >= 5) break;
-    if (site.scanned && site.type !== 'buoy') continue;
-    if (site.type === 'buoy' && site.used) continue;
-    const dx = site.x - ship.x;
-    const dy = site.y - ship.y;
-    const sx = cx + dx * cam.zoom;
-    const sy = cy + dy * cam.zoom;
-    const margin = 60;
-    if (sx > margin && sx < VIEW.width - margin && sy > margin && sy < VIEW.height - margin) continue;
-    const ang = Math.atan2(dy, dx);
-    const rx = Math.min(cx - margin, Math.abs((cx - margin) / Math.cos(ang)));
-    const ry = Math.min(cy - margin, Math.abs((cy - margin) / Math.sin(ang)));
-    const px = cx + Math.cos(ang) * Math.min(rx, ry);
-    const py = cy + Math.sin(ang) * Math.min(rx, ry);
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(ang);
-    ctx.fillStyle = site.type === 'planet' ? 'rgba(255, 255, 255, 0.75)' : site.type === 'buoy' ? PALETTE.fuel : 'rgba(255, 180, 84, 0.8)';
-    ctx.beginPath();
-    ctx.moveTo(9, 0);
-    ctx.lineTo(-5, -5);
-    ctx.lineTo(-5, 5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-    shown += 1;
+    ctx.font = `bold 16px ${FONT}`;
+    ctx.fillStyle = PALETTE.red;
+    ctx.fillText('LOW FUEL — FIND A BUOY', VIEW.w / 2, 96);
   }
 }
