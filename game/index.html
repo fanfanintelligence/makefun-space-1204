@@ -1,18 +1,17 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<title>Cartograph: Driftfall Sector</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-  html, body { margin: 0; height: 100%; background: #05070d; overflow: hidden; }
-  #stage { display: block; width: 100vw; height: 100vh; }
-  #fallback { color: #9fb3c8; font: 14px/1.5 monospace; padding: 2rem; display: none; }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cartograph: Driftfall Sector</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #05070d; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+  </style>
 </head>
 <body>
-<canvas id="stage"></canvas>
-<div id="fallback">This game needs a canvas-capable browser.</div>
-<script type="module" src="./src/main.js"></script>
+  <canvas id="stage"></canvas>
+  <div id="fallback" style="display:none;color:#cdd6f4;font:16px sans-serif;padding:2em">This game needs a canvas-capable browser.</div>
+  <script type="module" src="./src/main.js"></script>
 </body>
 </html>
