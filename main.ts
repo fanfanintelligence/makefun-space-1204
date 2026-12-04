@@ -1,49 +1,60 @@
-// make.fun hand-in entrypoint: copies game/ + screenshots/ into the output
-// dir, then writes dossier.json from the inline manifest via vendor helper.
-import { cpSync, mkdirSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+// Hand-in program: stage game/ + screenshots/ into the output dir, then build the dossier.
+// Run: node --experimental-strip-types main.ts   (MAKEFUN_OUTPUT_DIR defaults to /output)
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier } from './vendor/makefun-game.ts';
-import type { DossierCaps } from './vendor/makefun-game.ts';
+import { buildDossier, type DossierCaps } from './vendor/makefun-game.ts';
 
-const ROOT = fileURLToPath(new URL('.', import.meta.url));
-const OUT = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const repoRoot = fileURLToPath(new URL('.', import.meta.url));
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-mkdirSync(OUT, { recursive: true });
+mkdirSync(outDir, { recursive: true });
 
-const gameDst = join(OUT, 'game');
-cpSync(join(ROOT, 'game'), gameDst, { recursive: true });
-
-if (existsSync(join(ROOT, 'screenshots'))) {
-  cpSync(join(ROOT, 'screenshots'), join(OUT, 'screenshots'), { recursive: true });
-}
-
-// Manifest for this hand-in, defined inline.
-const manifest = {
-  title: 'Cartograph: Driftfall Sector',
-  tagline: 'Chart an uncharted sector on limited fuel while drifting hazards close in.',
-  controls: [
-    'WASD / thrust: pilot the survey ship',
-    'E: scan nearby anomalies',
-    'J: open the survey log',
-    'C: open the sector chart',
-  ],
-  hud: ['fuel bar', 'scan %', 'credits', 'sector', 'coordinates'],
-  objective: 'Map the Driftfall Sector before fuel runs out: scan every anomaly, dodge drifting hazards, and bank survey credits.',
-  screenshots: ['game/', '1-start.jpg', '2-play.jpg', '3-scan.jpg', '4-end.jpg'],
-};
-
-const caps: DossierCaps = {
-  text_max_bytes: 2 * 1024 * 1024,
-  screenshots: { max: 4, max_bytes: 1024 * 1024 },
-};
-
-const copied = readdirSync(gameDst, { recursive: true });
-if (copied.length === 0) {
-  console.error('game/ copy is empty — aborting');
+// Stage the playable game bundle.
+const stagedGame = join(outDir, 'game');
+cpSync(join(repoRoot, 'game'), stagedGame, { recursive: true });
+const gameFiles = readdirSync(join(stagedGame, 'src'), { recursive: true }).filter((f) => typeof f === 'string');
+if (gameFiles.length === 0) {
+  console.error('main.ts: staged game/ is empty — nothing to hand in');
   process.exit(1);
 }
 
-const dossier = { manifest, ...JSON.parse(new TextDecoder().decode(buildDossier(OUT, caps))) };
-writeFileSync(join(OUT, 'dossier.json'), JSON.stringify(dossier, null, 2) + '\n');
-console.log(`dossier.json written to ${OUT} (${copied.length} game files copied)`);
+// Stage the screenshots (created here so a fresh clone always has the dir).
+const stagedShots = join(outDir, 'screenshots');
+mkdirSync(stagedShots, { recursive: true });
+const shotNames = existsSync(join(repoRoot, 'screenshots')) ? readdirSync(join(repoRoot, 'screenshots')) : [];
+const shots = shotNames.filter((name) => /\.(png|jpe?g|webp)$/i.test(name)).sort();
+for (const name of shots) cpSync(join(repoRoot, 'screenshots', name), join(stagedShots, name));
+
+const caps: DossierCaps = {
+  text_max_bytes: 256 * 1024,
+  screenshots: { max: 8, max_bytes: 2 * 1024 * 1024 },
+};
+
+const title = 'Cartograph: Driftfall Sector';
+const pitch =
+  'Fuel is the clock. Fly a survey ship through a drifting hazard field, hold E on anomalies to ' +
+  'chart them for credits, and reach the jump gate before the tanks run dry.';
+const controls = ['WASD move', 'Shift thrust', 'E scan', 'TAB chart', 'ESC pause'];
+const hud = [
+  'fuel bar (top-left)',
+  'credits + sector name (top-right)',
+  'scan progress ring (near crosshair)',
+  'mission objective line (bottom)',
+];
+const objective = 'Survey every anomaly in the sector and reach the jump gate before fuel runs out.';
+
+const notes = {
+  title,
+  pitch,
+  controls,
+  hud,
+  objective,
+  screenshots: shots,
+  demoUrl: 'index.html?demo=1&t=12',
+};
+writeFileSync(join(outDir, 'dossier.note.json'), JSON.stringify(notes, null, 2));
+
+const bytes = buildDossier(outDir, caps);
+writeFileSync(join(outDir, 'dossier.json'), bytes);
+console.log(`dossier.json written: ${bytes.length} bytes, ${gameFiles.length} game files, ${shots.length} screenshots`);

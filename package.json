@@ -3,12 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Cartograph: Driftfall Sector — zero-dependency canvas space-exploration game (make.fun bounty best-space-exploration-game-20261204-1200)",
-  "engines": {
-    "node": ">=22"
-  },
+  "engines": { "node": ">=22" },
   "scripts": {
-    "serve": "node --experimental-strip-types serve.ts",
-    "build": "node --experimental-strip-types main.ts"
-  }
+    "serve": "node serve.ts",
+    "devServer": "node serve.ts"
+  },
+  "description": "Cartograph: Driftfall Sector — fuel-limited sector survey for the make.fun space-exploration bounty"
 }

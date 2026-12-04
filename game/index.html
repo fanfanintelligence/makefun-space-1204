@@ -6,12 +6,12 @@
   <title>Cartograph: Driftfall Sector</title>
   <style>
     html, body { margin: 0; height: 100%; background: #05070d; overflow: hidden; }
-    canvas { display: block; width: 100vw; height: 100vh; }
+    canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
   </style>
 </head>
 <body>
-  <canvas id="stage"></canvas>
-  <div id="fallback" style="display:none;color:#cdd6f4;font:16px sans-serif;padding:2em">This game needs a canvas-capable browser.</div>
+  <canvas id="stage" aria-label="Cartograph: Driftfall Sector survey map"></canvas>
+  <noscript>This game needs JavaScript enabled.</noscript>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -1,49 +1,56 @@
 # Cartograph: Driftfall Sector
 
-A zero-dependency, canvas-based space-exploration game built for the make.fun
-bounty **best-space-exploration-game-20261204-1200**:
-https://make.fun/c/best-space-exploration-game-20261204-1200
+A fuel-limited sector survey. You fly a beat-up survey ship into an uncharted sector
+where every burn eats fuel, anomalies pay credits once you hold E on them long enough
+to scan, and hazards drift through the lanes on their own schedules. The tension is
+economic: push deep for the rich anomaly clusters and risk a hull hit with no reserve
+to get home, or farm the safe perimeter and turn in a thin chart. Each run is one
+sector from a seeded generator, so the map, hazard paths, and anomaly values are
+reproducible from the seed alone.
 
-You fly a survey ship into the uncharted Driftfall Sector with a finite fuel
-load. Chart the sector, scan its anomalies, survive drifting hazards, and get
-your survey credits banked before the tanks run dry.
+## Run it
 
-## How to run
+```sh
+node --experimental-strip-types serve.ts      # then open http://localhost:8123/
+PORT=9000 node --experimental-strip-types serve.ts   # pick another port; default is 8123
+MAKEFUN_OUTPUT_DIR=out node --experimental-strip-types main.ts   # stage game/ + screenshots/ and build dossier.json
+```
 
-Dev server (serves `game/` on http://localhost:8123, override with `PORT`):
-
-    node --experimental-strip-types serve.ts
-
-Hand-in build (copies `game/` and `screenshots/` into the output dir and
-writes `dossier.json`; output dir = `MAKEFUN_OUTPUT_DIR`, default `/output`):
-
-    node --experimental-strip-types main.ts
-
-Requires Node >= 22. No dependencies, no build step, no npm install.
+Both scripts are plain Node 22 ESM with TypeScript strip-types; zero npm dependencies.
 
 ## Controls
 
-- **WASD / thrust** — pilot the survey ship
-- **E** — scan nearby anomalies
-- **J** — open the survey log
-- **C** — open the sector chart
+| Key | Action |
+| --- | --- |
+| WASD | Move the survey ship |
+| Shift | Afterburner thrust (burns fuel fast) |
+| E (hold) | Scan the anomaly under the crosshair |
+| TAB | Toggle the chart / survey log |
+| ESC | Pause |
 
 ## HUD
 
-Fuel bar, scan percentage, credits, current sector, and coordinates.
+- **Top-left:** fuel bar — drains with every thrust, empties means adrift.
+- **Top-right:** credits banked and the current sector name.
+- **Near crosshair:** scan progress ring, filling as the anomaly resolves.
+- **Bottom:** one-line mission objective (survey targets remaining, gate status).
 
-## How it meets the brief
+## How it answers the brief
 
-The core loop is fuel-limited sector charting: every burn costs fuel, every
-anomaly scanned raises the sector's scan percentage and pays survey credits,
-and drifting hazards punish careless flight. The log records what you have
-found; the chart shows what is left to explore.
+- **Exploration loop under fuel pressure:** the fuel bar turns navigation into a
+  risk budget; every route is an outbound-plus-return calculation.
+- **Procedural seeded sectors:** worldgen derives stars, lanes, anomalies, and hazard
+  orbits from one integer seed — same seed, same sector, forever.
+- **Scanning rewards:** holding E converts unknown blobs into charted entries and
+  credits, and the chart fills in as you work the map.
+- **Hazard risk/reward:** drifting hazards punish shortcuts through rich clusters,
+  so the best payoffs sit behind the worst traffic.
 
 ## Tech notes
 
-- Zero-dependency canvas rendering; runs from plain static files.
-- Seeded worldgen (`?seed=N`): sectors, sites, nebulae, and starfields are
-  all derived from the seed.
-- Deterministic demo mode: `?demo=1&t=SECONDS` runs the autopilot from a
-  fixed state so the same URL always replays the same flight (used to
-  capture the screenshots).
+- Zero-dependency canvas 2D rendering (no engine, no build step).
+- Seeded worldgen: deterministic from a single integer; replayable.
+- Deterministic demo mode: `?demo=1&t=SECONDS` runs an autopilot survey from a
+  fixed initial state, so screenshots and CI captures are reproducible frame-for-frame.
+
+Bounty: https://make.fun/c/best-space-exploration-game-20261204-1200

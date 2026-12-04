@@ -1,14 +1,14 @@
-// Tiny zero-dependency dev server: serves the repo's game/ directory.
-// Usage: node --experimental-strip-types serve.ts  (PORT env overrides 8123)
+// Tiny dev static server for game/ — no dependencies, restart-safe.
+// Run: PORT=8123 node --experimental-strip-types serve.ts
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'game');
-const PORT = Number(process.env.PORT ?? 8123);
+const port = Number(process.env.PORT ?? 8123);
+const root = resolve(fileURLToPath(new URL('.', import.meta.url)), 'game');
 
-const TYPES: Record<string, string> = {
+const mime: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -17,20 +17,27 @@ const TYPES: Record<string, string> = {
 };
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', `http://localhost:${PORT}`);
-  const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-  const abs = resolve(ROOT, '.' + normalize(rel));
-  if (!abs.startsWith(ROOT + '/') && abs !== ROOT) {
+  const url = new URL(req.url ?? '/', `http://localhost:${port}`);
+  const cleanPath = decodeURIComponent(url.pathname);
+  if (cleanPath.includes('..')) {
+    res.writeHead(403).end('forbidden');
+    return;
+  }
+  const rel = cleanPath === '/' ? 'index.html' : cleanPath.replace(/^\/+/, '');
+  const abs = join(root, normalize(rel));
+  if (!abs.startsWith(root)) {
     res.writeHead(403).end('forbidden');
     return;
   }
   try {
     const body = await readFile(abs);
-    res.writeHead(200, { 'content-type': TYPES[extname(abs)] ?? 'application/octet-stream' });
-    res.end(body);
+    res.writeHead(200, {
+      'content-type': mime[extname(abs)] ?? 'application/octet-stream',
+      'cache-control': 'no-store',
+    }).end(body);
   } catch {
     res.writeHead(404).end('not found');
   }
 });
 
-server.listen(PORT, () => console.log(`serving ${ROOT} on http://localhost:${PORT}`));
+server.listen(port, () => console.log(`Cartograph dev server: http://localhost:${port}/`));
