@@ -1,22 +1,18 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Cartograph: Driftfall Sector — a space survey game</title>
-<meta name="description" content="Pilot the survey cutter Quill through procedurally charted sectors: scan worlds, manage fuel, and outdrift the flare storms of the Driftfall Verge.">
+<title>Cartograph: Driftfall Sector</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; background: #05070f; overflow: hidden; }
-  body { display: flex; align-items: center; justify-content: center; }
-  canvas#stage { display: block; image-rendering: auto; outline: none; }
-  #fallback { position: fixed; inset: 0; display: flex; align-items: center;
-    justify-content: center; color: #8fb4d8; font: 500 15px/1.5 system-ui, sans-serif; }
-  #fallback[hidden] { display: none; }
+  html, body { margin: 0; height: 100%; background: #05070d; overflow: hidden; }
+  #stage { display: block; width: 100vw; height: 100vh; }
+  #fallback { color: #9fb3c8; font: 14px/1.5 monospace; padding: 2rem; display: none; }
 </style>
 </head>
 <body>
-<canvas id="stage" width="1280" height="800" tabindex="0" aria-label="Cartograph: Driftfall Sector"></canvas>
-<div id="fallback" hidden>This game needs a desktop browser with canvas and ES modules.</div>
+<canvas id="stage"></canvas>
+<div id="fallback">This game needs a canvas-capable browser.</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

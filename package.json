@@ -1,6 +1,15 @@
 {
-  "name": "cartograph-driftfall-sector",
+  "name": "makefun-space-1204",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Cartograph: Driftfall Sector — zero-dependency canvas space survey game (make.fun entry)"
+  "description": "Cartograph: Driftfall Sector — make.fun bounty best-space-exploration-game-20261204-1200 hand-in",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "serve": "node --experimental-strip-types serve.ts",
+    "build": "node --experimental-strip-types main.ts",
+    "check": "node --experimental-strip-types --check main.ts && node --experimental-strip-types --check serve.ts"
+  }
 }
