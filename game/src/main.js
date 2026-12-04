@@ -257,6 +257,7 @@ function stateDump(game) {
   };
 }
 
+// boot() is the entry path for every mode: live play, ?demo=1 autopilot, and ?shot=NAME&t=SECONDS single-frame capture used by the screenshots in screenshots/.
 function boot() {
   const game = createGame(seed);
   game.audio = createAudio(params.get('mute') === '1');
