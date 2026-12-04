@@ -1,0 +1,6 @@
+{
+  "name": "cartograph-driftfall-sector",
+  "private": true,
+  "type": "module",
+  "description": "Cartograph: Driftfall Sector — zero-dependency canvas space survey game (make.fun entry)"
+}
