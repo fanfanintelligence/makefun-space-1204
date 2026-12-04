@@ -1,94 +1,77 @@
-// Procedural WebAudio: engine hum, scan chime, storm alarm, wreck boom.
-// Every call is guarded; the whole module is a no-op if audio is absent.
+// Minimal WebAudio layer. Everything is guarded: if there is no AudioContext
+// (headless capture, blocked autoplay) or the player muted, each call is a
+// silent no-op. The engine hum is a persistent oscillator whose gain/frequency
+// track ship throttle; cues are short one-shots via ping().
 
 export class Audio {
   constructor() {
     this.ctx = null;
+    this.master = null;
     this.muted = false;
-    this.engine = null;
-    this.engineGain = null;
+    this.hum = null;
   }
 
-  // Lazily creates the audio graph (first user gesture in a browser).
-  ensure() {
-    if (this.ctx || this.muted) return;
+  /** Lazily open the context (called on first user gesture or boot). */
+  unlock() {
+    if (this.ctx) return;
+    const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+    if (!AC) return;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
       this.ctx = new AC();
-      this.engineGain = this.ctx.createGain();
-      this.engineGain.gain.value = 0;
-      this.engineGain.connect(this.ctx.destination);
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.9;
+      this.master.connect(this.ctx.destination);
       const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
       osc.type = 'sawtooth';
-      osc.frequency.value = 52;
-      const sub = this.ctx.createOscillator();
-      sub.type = 'triangle';
-      sub.frequency.value = 26;
-      osc.connect(this.engineGain);
-      sub.connect(this.engineGain);
+      osc.frequency.value = 55;
+      osc.connect(gain);
+      gain.connect(this.master);
       osc.start();
-      sub.start();
-      this.engine = { osc, sub };
-    } catch (err) {
+      this.hum = { osc, gain };
+    } catch {
       this.ctx = null;
     }
   }
 
+  /** Continuous engine tone: throttle drives volume, boost bends pitch up. */
+  engine(throttle, boost) {
+    if (!this.ctx || !this.hum || this.muted) return;
+    const t = this.ctx.currentTime;
+    const vol = this.muted ? 0 : throttle * (boost ? 0.05 : 0.03);
+    const freq = 55 + throttle * (boost ? 85 : 40);
+    this.hum.gain.gain.setTargetAtTime(vol, t, 0.06);
+    this.hum.osc.frequency.setTargetAtTime(freq, t, 0.09);
+  }
+
+  /** Short tone: freq Hz for dur seconds at vol, waveform type. */
+  ping(freq = 880, dur = 0.08, vol = 0.15, type = 'sine') {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
+  scanTick() { this.ping(660, 0.04, 0.05, 'triangle'); }
+  scanDone() { this.ping(880, 0.12, 0.18); this.ping(1320, 0.25, 0.14); }
+  stormWarn() { this.ping(140, 0.35, 0.12, 'sawtooth'); }
+  boom() { this.ping(90, 0.4, 0.25, 'square'); }
+  refuelPing() { this.ping(520, 0.1, 0.08, 'triangle'); }
+  jump() { this.ping(220, 0.5, 0.2, 'triangle'); this.ping(440, 0.6, 0.15, 'sine'); }
+
+  /** Hard-mute switch: silences hum and cues but keeps the graph alive. */
   toggleMute() {
     this.muted = !this.muted;
-    if (this.muted && this.engineGain) {
-      try { this.engineGain.gain.value = 0; } catch (err) { /* ignore */ }
-    }
+    if (this.hum) this.hum.gain.gain.value = 0;
     return this.muted;
-  }
-
-  // Engine hum follows throttle (0..1), brighter when boosting.
-  setEngine(level, boost) {
-    if (!this.ctx || this.muted) return;
-    try {
-      const target = level * (boost ? 0.05 : 0.028);
-      this.engineGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
-      if (this.engine) {
-        this.engine.osc.frequency.setTargetAtTime(46 + level * 60 + (boost ? 30 : 0), this.ctx.currentTime, 0.1);
-      }
-    } catch (err) { /* ignore */ }
-  }
-
-  ping(freq, dur = 0.18, vol = 0.12, type = 'sine') {
-    if (!this.ctx || this.muted) return;
-    try {
-      const t = this.ctx.currentTime;
-      const o = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      o.type = type;
-      o.frequency.setValueAtTime(freq, t);
-      g.gain.setValueAtTime(vol, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g);
-      g.connect(this.ctx.destination);
-      o.start(t);
-      o.stop(t + dur + 0.02);
-    } catch (err) { /* ignore */ }
-  }
-
-  scanTick() { this.ping(880, 0.05, 0.03, 'square'); }
-
-  scanDone() {
-    this.ping(660, 0.14, 0.1);
-    setTimeout(() => this.ping(990, 0.22, 0.1), 90);
-    setTimeout(() => this.ping(1320, 0.3, 0.08), 190);
-  }
-
-  stormWarn() {
-    this.ping(320, 0.3, 0.09, 'sawtooth');
-    setTimeout(() => this.ping(260, 0.35, 0.09, 'sawtooth'), 220);
-  }
-
-  boom() { this.ping(70, 0.4, 0.16, 'triangle'); }
-
-  jump() {
-    this.ping(240, 0.5, 0.1, 'sawtooth');
-    setTimeout(() => this.ping(1200, 0.4, 0.07), 160);
   }
 }

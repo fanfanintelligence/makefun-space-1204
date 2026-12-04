@@ -1,99 +1,99 @@
-// Flare storms (telegraphed warning band, then a damaging sweep) and
-// drifting asteroid shoals with ship contact damage.
+// Drifting hazard field: ion storms (large translucent ellipses that shove
+// and scathe) and wreck debris (small hull-punching silhouettes). Seeded from
+// the sector Rng, so a given seed always reproduces the same traffic pattern.
 
 import { WORLD, HAZARDS, SHIP } from './config.js';
 
 export class Hazards {
   constructor(rng) {
-    this.rng = rng;
-    this.storm = null;
-    this.nextStormAt = rng.range(HAZARDS.flareEverySec[0], HAZARDS.flareEverySec[1]) * 0.6;
-    this.events = [];   // {type:'warn'|'sweep'|'end'} for audio/hooks
-  }
+    this.items = [];
+    this.time = 0;
+    this.warnQueue = [];
 
-  // Whether the band currently threatens a point: inside the band now, or
-  // its leading edge will reach the point within `lookahead` seconds.
-  threatAt(x, y, lookahead = 1.5) {
-    const st = this.storm;
-    if (!st || st.phase === 'end') return false;
-    const c = st.vertical ? x : y;
-    if (Math.abs(c - st.pos) < st.width / 2) return true;
-    const front = st.pos + st.dir * (st.width / 2);
-    const t = (c - front) / (st.dir * st.speed);
-    return t > 0 && t < lookahead + 0.15;
-  }
-
-  step(dt, time, ship, sites) {
-    // --- flare storm lifecycle ---
-    if (!this.storm && time >= this.nextStormAt) {
-      const vertical = this.rng.chance(0.5);
-      const extent = vertical ? WORLD.w : WORLD.h;
-      const dir = this.rng.sign();
-      this.storm = {
-        phase: 'warn',
-        vertical,
-        width: this.rng.range(...HAZARDS.flareBandWidth),
-        pos: vertical
-          ? (dir > 0 ? -this.rng.range(200, 700) : extent + this.rng.range(200, 700))
-          : (dir > 0 ? -this.rng.range(200, 700) : extent + this.rng.range(200, 700)),
-        dir,
-        speed: HAZARDS.flareSweepSpeed,
-        warnUntil: time + HAZARDS.flareWarnSec,
-      };
-      this.events.push({ type: 'warn' });
+    for (let i = 0; i < HAZARDS.storms; i++) {
+      let x = rng.range(200, WORLD.w - 200);
+      const y = rng.range(150, WORLD.h - 150);
+      // Keep the spawn lane (left edge) clear of storms for the first stormPad px.
+      if (x < HAZARDS.stormPad + 200) x += HAZARDS.stormPad + 200;
+      this.items.push({
+        kind: 'storm',
+        x, y,
+        vx: rng.range(-1, 1) * HAZARDS.drift,
+        vy: rng.range(-0.6, 0.6) * HAZARDS.drift,
+        r: rng.range(70, 160),
+        aspect: rng.range(0.55, 0.85),
+        rot: rng.range(0, Math.PI * 2),
+        spin: rng.range(-0.25, 0.25),
+        warned: false,
+      });
     }
 
-    const st = this.storm;
-    if (st) {
-      if (st.phase === 'warn' && time >= st.warnUntil) {
-        st.phase = 'sweep';
-        this.events.push({ type: 'sweep' });
-      }
-      if (st.phase === 'sweep') {
-        st.pos += st.dir * st.speed * dt;
-        const c = st.vertical ? ship.x : ship.y;
-        if (Math.abs(c - st.pos) < st.width / 2) {
-          // Continuous band burn (bypasses per-hit i-frames via direct hull loss).
-          ship.hull = Math.max(0, ship.hull - HAZARDS.flareDamagePerSec * dt);
-          ship.hitFlash = Math.max(ship.hitFlash, 0.15);
-        }
-        const extent = st.vertical ? WORLD.w : WORLD.h;
-        if (st.pos < -900 || st.pos > extent + 900) {
-          this.storm = null;
-          this.nextStormAt = time + this.rng.range(...HAZARDS.flareEverySec);
-          this.events.push({ type: 'end' });
-        }
-      }
+    for (let i = 0; i < HAZARDS.wrecks; i++) {
+      this.items.push({
+        kind: 'wreck',
+        x: rng.range(120, WORLD.w - 120),
+        y: rng.range(120, WORLD.h - 120),
+        vx: rng.range(-1, 1) * HAZARDS.drift * 0.6,
+        vy: rng.range(-1, 1) * HAZARDS.drift * 0.6,
+        r: rng.range(8, 18),
+        rot: rng.range(0, Math.PI * 2),
+        spin: rng.range(-1.4, 1.4),
+      });
     }
-
-    // --- asteroid shoal drift + contact ---
-    let hit = false;
-    for (const site of sites) {
-      if (site.kind !== 'shoal') continue;
-      for (const rock of site.rocks) {
-        rock.a += rock.angular * dt;
-        rock.x = site.x + Math.cos(rock.a) * rock.orbit;
-        rock.y = site.y + Math.sin(rock.a) * rock.orbit;
-        const d = Math.hypot(rock.x - ship.x, rock.y - ship.y);
-        if (d < rock.r + SHIP.radius) {
-          // Push the ship out of the rock and take a hit.
-          const nx = (ship.x - rock.x) / (d || 1);
-          const ny = (ship.y - rock.y) / (d || 1);
-          const push = rock.r + SHIP.radius - d;
-          ship.x += nx * push;
-          ship.y += ny * push;
-          ship.vx += nx * 90;
-          ship.vy += ny * 90;
-          if (ship.damage(HAZARDS.rockDamage)) hit = true;
-        }
-      }
-    }
-    return { hit };
   }
 
-  drainEvents() {
-    const ev = this.events;
-    this.events = [];
-    return ev;
+  /** Drift everything; storms wrap the world, wrecks bounce off its edges. */
+  step(dt) {
+    this.time += dt;
+    for (const h of this.items) {
+      h.x += h.vx * dt;
+      h.y += h.vy * dt;
+      h.rot += h.spin * dt;
+      if (h.kind === 'storm') {
+        if (h.x < -h.r) h.x = WORLD.w + h.r;
+        if (h.x > WORLD.w + h.r) h.x = -h.r;
+        if (h.y < -h.r) h.y = WORLD.h + h.r;
+        if (h.y > WORLD.h + h.r) h.y = -h.r;
+      } else {
+        if (h.x < h.r || h.x > WORLD.w - h.r) { h.vx = -h.vx; h.x = Math.max(h.r, Math.min(WORLD.w - h.r, h.x)); }
+        if (h.y < h.r || h.y > WORLD.h - h.r) { h.vy = -h.vy; h.y = Math.max(h.r, Math.min(WORLD.h - h.r, h.y)); }
+      }
+    }
+  }
+
+  /**
+   * Ship collisions. Returns hit records {kind, damage, knockX, knockY}.
+   * Storm knockback points from the storm centre toward the ship, so being
+   * caught means being flung, and flung toward whatever else drifts nearby.
+   */
+  collisions(ship) {
+    const hits = [];
+    for (const h of this.items) {
+      const dx = ship.x - h.x;
+      const dy = ship.y - h.y;
+      const d = Math.hypot(dx, dy);
+      const reach = h.kind === 'storm' ? h.r : h.r + SHIP.radius + HAZARDS.wreckReach;
+      if (d <= reach) {
+        const len = Math.max(1, d);
+        hits.push({
+          kind: h.kind,
+          damage: h.kind === 'storm' ? HAZARDS.contactDamage : HAZARDS.contactDamage * 1.6,
+          knockX: (dx / len) * HAZARDS.knockback,
+          knockY: (dy / len) * HAZARDS.knockback,
+        });
+      }
+    }
+    return hits;
+  }
+
+  /** Storms entering warning range of a point (used for HUD sirens). */
+  nearStorm(pos, lead) {
+    for (const h of this.items) {
+      if (h.kind !== 'storm') continue;
+      const closing = -( ((pos.x - h.x) * h.vx + (pos.y - h.y) * h.vy) / Math.max(1, Math.hypot(h.vx, h.vy)) );
+      const d = Math.hypot(pos.x - h.x, pos.y - h.y) - h.r;
+      if (d > 0 && d < closing * lead * HAZARDS.drift + 120) return h;
+    }
+    return null;
   }
 }

@@ -1,45 +1,48 @@
-// Keyboard + optional mouse-aim input.
+// Keyboard/mouse capture. Keys is the held set for continuous controls;
+// pressed is a one-shot set (edge trigger) drained once per frame by endFrame().
 
 export class Input {
   constructor(canvas) {
-    this.keys = new Set();
-    this.pressed = new Set();     // one-shot presses consumed per frame
-    this.mouse = { x: 640, y: 400, down: false, active: false };
     this.canvas = canvas;
+    this.keys = new Set();
+    this.pressed = new Set();
+    this.mouse = { x: canvas.width / 2, y: canvas.height / 2, down: false };
 
     window.addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ShiftLeft', 'Tab'].includes(e.code)) e.preventDefault();
-      if (!this.keys.has(e.code)) this.pressed.add(e.code);
-      this.keys.add(e.code);
+      const k = e.key.toLowerCase();
+      if (!this.keys.has(k)) this.pressed.add(k);
+      this.keys.add(k);
+      if (k === 'tab' || k === ' ' || k.startsWith('arrow')) e.preventDefault();
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.keys.clear());
-
     canvas.addEventListener('mousemove', (e) => {
       const r = canvas.getBoundingClientRect();
-      this.mouse.x = ((e.clientX - r.left) / r.width) * canvas.width;
-      this.mouse.y = ((e.clientY - r.top) / r.height) * canvas.height;
-      this.mouse.active = true;
+      this.mouse.x = e.clientX - r.left;
+      this.mouse.y = e.clientY - r.top;
     });
     canvas.addEventListener('mousedown', () => { this.mouse.down = true; });
     window.addEventListener('mouseup', () => { this.mouse.down = false; });
   }
 
-  // Consolidated control state for one simulation step.
+  /** Frame's control snapshot: held axes plus edge-triggered commands. */
   read() {
-    const k = this.keys;
     return {
-      thrust: k.has('KeyW') || k.has('ArrowUp'),
-      brake: k.has('KeyS') || k.has('ArrowDown'),
-      turn: (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0),
-      boost: k.has('ShiftLeft') || k.has('ShiftRight'),
-      scan: k.has('Space'),
-      restart: this.pressed.has('KeyR'),
-      mute: this.pressed.has('KeyM'),
-      begin: this.pressed.has('Enter'),
+      thrust: this.keys.has('w') || this.keys.has('arrowup'),
+      brake: this.keys.has('s') || this.keys.has('arrowdown'),
+      turn: (this.keys.has('d') || this.keys.has('arrowright') ? 1 : 0)
+          - (this.keys.has('a') || this.keys.has('arrowleft') ? 1 : 0),
+      boost: this.keys.has('shift'),
+      scan: this.keys.has('e'),
+      chart: this.pressed.has('tab'),
+      pause: this.pressed.has('escape') || this.pressed.has('p'),
+      begin: this.pressed.has('enter'),
+      restart: this.pressed.has('r'),
+      mute: this.pressed.has('m'),
     };
   }
 
+  /** Drain edge-triggered keys; call once at the end of each frame. */
   endFrame() {
     this.pressed.clear();
   }

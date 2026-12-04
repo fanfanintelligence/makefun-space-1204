@@ -1,44 +1,50 @@
-// Deterministic PRNG (mulberry32) plus convenience draw helpers.
+// Seeded PRNG (mulberry32). The whole game determinism story hangs on this:
+// every random choice in simulation goes through an Rng instance, never Math.random.
 
 export class Rng {
-  constructor(seed) {
-    this.state = seed >>> 0;
+  constructor(seed = 1) {
+    this.state = (seed >>> 0) || 1;
   }
 
-  // Core mulberry32 step -> float in [0, 1).
+  /** Next float in [0, 1). */
   next() {
-    let t = (this.state += 0x6d2b79f5);
+    this.state = (this.state + 0x6d2b79f5) >>> 0;
+    let t = this.state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
 
-  // Float in [min, max).
+  /** Uniform float in [min, max). */
   range(min, max) {
     return min + (max - min) * this.next();
   }
 
-  // Integer in [min, max] inclusive.
+  /** Uniform integer in [min, max], both ends included. */
   int(min, max) {
-    return Math.floor(this.range(min, max + 1));
+    return min + Math.floor(this.next() * (max - min + 1));
   }
 
+  /** True with probability p. */
   chance(p) {
     return this.next() < p;
   }
 
+  /** Uniform element of arr (empty array returns undefined). */
   pick(arr) {
-    return arr[Math.floor(this.next() * arr.length)];
+    if (arr.length === 0) return undefined;
+    return arr[this.int(0, arr.length - 1)];
   }
 
+  /** Random -1 or +1. */
   sign() {
     return this.next() < 0.5 ? -1 : 1;
   }
 
-  // Fisher-Yates, in place, returns the array.
+  /** Fisher-Yates shuffle in place; returns the same array for chaining. */
   shuffle(arr) {
     for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(this.next() * (i + 1));
+      const j = this.int(0, i);
       const tmp = arr[i];
       arr[i] = arr[j];
       arr[j] = tmp;
@@ -46,23 +52,23 @@ export class Rng {
     return arr;
   }
 
-  // Draw-without-repeats: hands out the whole pool in shuffled order,
-  // reshuffles when exhausted, and guarantees the item spanning a
-  // reshuffle boundary is never the same twice in a row.
-  bagger(pool) {
-    const items = pool.slice();
-    let bag = [];
-    let last = null;
-    return () => {
-      if (bag.length === 0) {
-        do {
-          this.shuffle(items);
-        } while (items.length > 1 && last !== null && items[0] === last);
-        bag = items.slice();
-      }
-      const val = bag.pop();
-      last = val;
-      return val;
-    };
+  /** Snapshot / restore so sub-generators can branch off a shared stream. */
+  save() {
+    return this.state;
+  }
+
+  restore(state) {
+    this.state = state >>> 0;
+    return this;
+  }
+
+  /** Hash a string seed to a 32-bit int so sector names can seed too. */
+  static hashSeed(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
   }
 }
