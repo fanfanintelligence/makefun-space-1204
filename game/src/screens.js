@@ -2,7 +2,7 @@
 
 import { VIEW, PALETTE, FONT } from './config.js';
 
-function fmt(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+function fmt(n) { return String(Math.round(n)); }
 
 function clock(sec) {
   const m = Math.floor(sec / 60);
